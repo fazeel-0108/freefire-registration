@@ -251,6 +251,13 @@ The tournament board is organised around rooms, not matches.
   decides qualification. The list stays private until **Confirm & publish**;
   **Unpublish** hides it again without losing the selection, and every selection
   and publication is audited.
+- **Remove test teams** — deletes registrations by exact team name or by a
+  prefix of four or more characters, and requires a reason, a confirmation and
+  the records permission. A team that already has a stored result or an active
+  penalty is kept and reported; a removed team's seats become `WITHDRAWN`
+  rather than disappearing, and every deletion is audited with the deleted Team
+  ID. Only the registration row is removed — results, penalties and history are
+  never touched.
 - **Scrolling** — every save and every background refresh re-renders in place.
   No section is reloaded, nothing calls `scrollIntoView` unless you press *Edit*,
   and the scroll position is re-asserted after the render, so saving an

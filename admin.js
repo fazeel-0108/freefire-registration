@@ -2500,6 +2500,11 @@ const assignMatch = el("assignMatch");
 const assignRoom = el("assignRoom");
 const assignTeam = el("assignTeam");
 const assignSlot = el("assignSlot");
+const cleanupNames = el("cleanupNames");
+const cleanupPrefix = el("cleanupPrefix");
+const cleanupReason = el("cleanupReason");
+const cleanupRun = el("cleanupRun");
+const cleanupNote = el("cleanupNote");
 const assignBtn = el("assignBtn");
 const assignRows = el("assignRows");
 const slotSummary = el("slotSummary");
@@ -3397,6 +3402,41 @@ assignAuto && assignAuto.addEventListener("click", async () => {
   if (!result.ok) return toast(result.error, "error");
   toast(result.message || "Free seats allocated.", "ok");
   await loadTournament();
+});
+
+cleanupRun && cleanupRun.addEventListener("click", async () => {
+  const names = (cleanupNames.value || "").split(",").map((name) => name.trim()).filter(Boolean);
+  const prefix = (cleanupPrefix.value || "").trim();
+  const reason = (cleanupReason.value || "").trim();
+
+  if (!names.length && !prefix) return toast("Name the teams to remove, or give a prefix of four or more characters.", "error");
+  if (!reason) return toast("Write why these teams are being removed.", "error");
+
+  const list = names.length ? names.join(", ") : "every team starting with \"" + prefix + "\"";
+  askConfirm(
+    "Remove test teams?",
+    "This permanently deletes " + list + " from Registrations. Seats are withdrawn and the deletion is audited; teams with a result or penalty are kept.",
+    "Remove teams",
+    async () => {
+      cleanupRun.disabled = true;
+      const result = await api("team-cleanup", {
+        names: names, prefix: prefix, reason: reason, confirm: true
+      });
+      cleanupRun.disabled = false;
+      if (!result.ok) return toast(result.error, "error");
+      if (cleanupNote) {
+        cleanupNote.textContent = result.removedCount + " removed, " + result.seatCount +
+          " seat(s) withdrawn, " + result.remaining + " registration(s) left." +
+          (result.skipped.length ? " Kept: " + result.skipped.map((row) => row.teamName).join(", ") + "." : "");
+      }
+      cleanupNames.value = "";
+      cleanupPrefix.value = "";
+      cleanupReason.value = "";
+      toast(result.message || "Test teams removed.", "ok");
+      await load();
+      await loadTournament();
+    }
+  );
 });
 
 assignBtn && assignBtn.addEventListener("click", async () => {

@@ -1720,6 +1720,7 @@ var ORG_ACTION_PERMISSION = {
   'export': 'records.export',
   'teams': 'matches.view',
   'tournament': 'matches.view',
+  'team-cleanup': 'records.update',
   'match-save': 'matches.manage',
   'match-count-set': 'matches.manage',
   'match-assign': 'matches.manage',
@@ -4473,6 +4474,7 @@ function adminHandle_(e) {
 
   // Tournament operations: at most six matches, rooms, slots, results.
   if (action === 'teams') return adminTeams_();
+  if (action === 'team-cleanup') return adminTestCleanup_(payload, auth.actor);
   if (action === 'tournament') return adminTournament_();
   if (action === 'match-save') return adminMatchSave_(payload, auth.actor);
   if (action === 'match-count-set') return adminMatchCountSet_(payload, auth.actor);
@@ -8160,6 +8162,142 @@ function adminTeams_() {
   }
   out.sort(function (a, b) { return a.teamName.localeCompare(b.teamName); });
   return { ok: true, teams: out };
+}
+
+/**
+ * Removes registrations that were only created for testing. Nothing is guessed:
+ * the caller must name the exact teams (or a prefix of four characters or
+ * more), confirm explicitly and write a reason. A team that already owns a
+ * result or an active penalty is kept, and the seats a removed team held are
+ * withdrawn rather than deleted, so a room's history still explains itself.
+ * Every removal is audited with the team id that was deleted.
+ */
+function adminTestCleanup_(payload, actor) {
+  if (payload.confirm !== true) {
+    return { ok: false, code: 'CONFIRM', error: 'Removing registrations needs an explicit confirmation.' };
+  }
+
+  var reason = cleanText_(payload.reason).slice(0, 200);
+  if (!reason) {
+    return { ok: false, code: 'REASON', error: 'Write why these teams are being removed. It is kept in the audit log.' };
+  }
+
+  var names = {};
+  var list = payload.names;
+  if (typeof list === 'string') list = list.split(',');
+  if (list && typeof list.length === 'number') {
+    for (var n = 0; n < list.length; n++) {
+      var exact = cleanText_(list[n]).toLowerCase();
+      if (exact) names[exact] = true;
+    }
+  }
+
+  var prefix = cleanText_(payload.prefix).toLowerCase();
+  if (prefix && prefix.length < 4) {
+    return { ok: false, code: 'PREFIX', error: 'A name prefix needs at least four characters, so nothing is removed by accident.' };
+  }
+  if (!Object.keys(names).length && !prefix) {
+    return { ok: false, code: 'NAMES', error: 'Name at least one team, or give a prefix of four or more characters.' };
+  }
+
+  var lock = LockService.getScriptLock();
+  if (!lock.tryLock(CONFIG.LOCK_TIMEOUT_MS)) {
+    return { ok: false, code: 'BUSY', error: 'The sheet is busy. Try again in a moment.' };
+  }
+
+  try {
+    var sheet = adminSheet_();
+    ensureHeaders_(sheet);
+    ensureTeamIds_(sheet, false);
+    var records = readRecords_(sheet);
+
+    var targets = [];
+    for (var r = 0; r < records.length; r++) {
+      var record = records[r];
+      var key = cleanText_(record.teamName).toLowerCase();
+      if (!key) continue;
+      if (!names[key] && !(prefix && key.indexOf(prefix) === 0)) continue;
+      targets.push(record);
+    }
+    if (!targets.length) {
+      return { ok: false, code: 'EMPTY', error: 'No registration matched those names, so nothing was removed.' };
+    }
+
+    /* Scoring and rule history are never touched here: a team that already
+       owns a result or an active penalty is reported and kept. */
+    var guarded = {};
+    var results = readResults_();
+    for (var g = 0; g < results.length; g++) {
+      if (results[g].teamId) guarded[results[g].teamId] = 'a stored result';
+    }
+    var penalties = readPenalties_();
+    for (var p = 0; p < penalties.length; p++) {
+      if (penalties[p].status !== 'ACTIVE') continue;
+      if (penalties[p].teamId) guarded[penalties[p].teamId] = 'an active penalty';
+    }
+
+    var removed = [];
+    var skipped = [];
+    var doomed = [];
+    for (var t = 0; t < targets.length; t++) {
+      var guard = guarded[targets[t].id];
+      if (guard) {
+        skipped.push({
+          teamName: targets[t].teamName,
+          teamId: targets[t].id,
+          reason: 'Kept because it already has ' + guard + '.'
+        });
+        continue;
+      }
+      doomed.push(targets[t]);
+    }
+
+    var now = new Date();
+    var who = actor ? actor.id : 'organiser';
+    var withdrawn = 0;
+    if (doomed.length) {
+      var seats = readMatchTeams_();
+      var seatSheet = matchTeamSheet_();
+      for (var s = 0; s < seats.length; s++) {
+        if (seats[s].state !== 'ACTIVE') continue;
+        var held = false;
+        for (var d = 0; d < doomed.length; d++) {
+          if (doomed[d].id === seats[s].teamId) held = true;
+        }
+        if (!held) continue;
+        seatSheet.getRange(seats[s].row, MATCH_TEAM_COL.STATE).setValue('WITHDRAWN');
+        seatSheet.getRange(seats[s].row, MATCH_TEAM_COL.ASSIGNED).setValue(now);
+        seatSheet.getRange(seats[s].row, MATCH_TEAM_COL.ASSIGNED_BY).setValue(who);
+        withdrawn++;
+      }
+    }
+
+    /* Bottom-up, so deleting one row never shifts the next row's number. */
+    doomed.sort(function (a, b) { return b.row - a.row; });
+    for (var k = 0; k < doomed.length; k++) {
+      sheet.deleteRow(doomed[k].row);
+      removed.push({ teamName: doomed[k].teamName, teamId: doomed[k].id, status: doomed[k].status });
+      orgAudit_(actor, 'team-cleanup', doomed[k].id,
+        (doomed[k].teamName || '') + ' · ' + doomed[k].status + ' · ' + reason, 'removed');
+    }
+    removed.reverse();
+
+    orgAudit_(actor, 'team-cleanup', 'registrations',
+      removed.length + ' removed, ' + skipped.length + ' kept, ' + withdrawn + ' seats withdrawn · ' + reason, 'ok');
+
+    return {
+      ok: true,
+      removed: removed,
+      skipped: skipped,
+      removedCount: removed.length,
+      seatCount: withdrawn,
+      remaining: records.length - removed.length,
+      message: removed.length + ' registration' + (removed.length === 1 ? '' : 's') + ' removed.' +
+        (skipped.length ? ' ' + skipped.length + ' kept: they already have results or penalties.' : '')
+    };
+  } finally {
+    lock.releaseLock();
+  }
 }
 
 function activeMatchTeamIds_(matchId, room) {

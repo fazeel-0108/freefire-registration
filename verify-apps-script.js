@@ -156,6 +156,8 @@ class Sheet {
     this.calls.appendRow = (this.calls.appendRow || 0) + 1;
     return this;
   }
+  deleteRow(rowIndex) { return this.deleteRows(rowIndex, 1); }
+  getDataRange() { return new Range(this, 1, 1, this.getLastRow() || 1, this.grid.cols); }
   deleteRows(rowIndex, howMany) {
     if (rowIndex < 2) throw new Error('deleteRows cannot remove the header row');
     if (rowIndex + howMany - 1 > this.getLastRow()) throw new Error('deleteRows past the data');
@@ -4316,6 +4318,92 @@ check('every historical result still exists', resultsBefore46.every((old) =>
   resultsAfter51.some((row) => row.matchId === old.matchId && row.teamId === old.teamId)));
 check('every historical penalty record is still readable',
   sandbox.readPenalties_().length >= 1 && sandbox.readPenalties_().some((penalty) => penalty.status === 'VOID'));
+
+/* ==================================================================
+   52. test data cleanup
+   ================================================================== */
+console.log('\n52. test teams can be removed safely');
+check('the cleanup action is mapped to a permission',
+  sandbox.ORG_ACTION_PERMISSION['team-cleanup'] === 'records.update');
+
+adminCall({ action: 'settings-set', session: superSession, fee: sandbox.entryFee_(), maxTeams: 90 });
+registerTeam('ZZ Test Team One');
+registerTeam('ZZ Test Team Two');
+const one52 = recordFor('ZZ Test Team One');
+check('two test registrations exist to remove', !!one52 && !!recordFor('ZZ Test Team Two'));
+
+const noConfirm52 = adminCall({
+  action: 'team-cleanup', session: superSession, names: ['ZZ Test Team One'], reason: 'tidy up'
+});
+check('removing a team needs an explicit confirmation',
+  noConfirm52.ok === false && noConfirm52.code === 'CONFIRM', JSON.stringify(noConfirm52));
+const noReason52 = adminCall({
+  action: 'team-cleanup', session: superSession, names: ['ZZ Test Team One'], confirm: true
+});
+check('removing a team needs a written reason',
+  noReason52.ok === false && noReason52.code === 'REASON', JSON.stringify(noReason52));
+const shortPrefix52 = adminCall({
+  action: 'team-cleanup', session: superSession, prefix: 'ZZ', reason: 'tidy up', confirm: true
+});
+check('a two-character prefix is refused',
+  shortPrefix52.ok === false && shortPrefix52.code === 'PREFIX', JSON.stringify(shortPrefix52));
+const unknown52 = adminCall({
+  action: 'team-cleanup', session: superSession, names: ['NO SUCH TEAM HERE'], reason: 'tidy up', confirm: true
+});
+check('a name nobody matches removes nothing',
+  unknown52.ok === false && unknown52.code === 'EMPTY', JSON.stringify(unknown52));
+check('nothing was removed by the refused calls',
+  !!recordFor('ZZ Test Team One') && !!recordFor('ZZ Test Team Two'));
+
+/* Give one test team a seat so the withdrawal can be observed. */
+adminCall({
+  action: 'status', session: superSession, id: one52.id, status: 'APPROVED', expectedStatus: one52.status
+});
+const seatSet52 = adminCall({ action: 'match-assign', session: superSession, matchId: 'M1', teamId: one52.id, room: 'F', slot: 1 });
+check('the approved test team is seated for the withdrawal check', seatSet52.ok === true, JSON.stringify(seatSet52));
+const seatRows52 = sandbox.readMatchTeams_().filter((seat) => seat.teamId === one52.id);
+check('a test team can hold a seat before the cleanup',
+  seatRows52.filter((seat) => seat.state === 'ACTIVE').length === 1, JSON.stringify(seatRows52));
+
+/* A team that already owns a result is kept, whatever the prefix says. */
+const guard52 = sandbox.adminTournament_().matches[0].rooms[0].teams
+  .filter((team) => sandbox.readResults_().some((row) => row.matchId === 'M1' && row.teamId === team.teamId))[0];
+const guarded52 = adminCall({
+  action: 'team-cleanup', session: superSession, names: [guard52.teamName], reason: 'tidy up', confirm: true
+});
+check('a team with a stored result is kept, never deleted',
+  guarded52.ok === true && guarded52.removedCount === 0 && guarded52.skipped.length === 1,
+  JSON.stringify(guarded52));
+check('the guarded team still has its result',
+  sandbox.readResults_().some((row) => row.matchId === 'M1' && row.teamId === guard52.teamId));
+
+const removed52 = adminCall({
+  action: 'team-cleanup', session: superSession, prefix: 'ZZ TEST TEAM', reason: 'tidy up', confirm: true
+});
+check('a prefix removes the matching test teams',
+  removed52.ok === true && removed52.removedCount === 2 && removed52.skipped.length === 0,
+  JSON.stringify(removed52));
+check('the removed teams are gone from registrations',
+  !recordFor('ZZ Test Team One') && !recordFor('ZZ Test Team Two'));
+check('the seat of a removed team is withdrawn, not deleted',
+  sandbox.readMatchTeams_().filter((seat) => seat.teamId === one52.id).length === seatRows52.length &&
+  sandbox.readMatchTeams_().filter((seat) => seat.teamId === one52.id && seat.state === 'ACTIVE').length === 0,
+  JSON.stringify(sandbox.readMatchTeams_().filter((seat) => seat.teamId === one52.id)));
+check('the seat is free again in Room F',
+  sandbox.seatPlan_(sandbox.readMatchTeams_(), 'M1', guard52.teamId, 'F', 1, true).ok === true);
+
+const audit52 = spreadsheet.getSheetByName('Audit').getDataRange().getValues()
+  .filter((row) => String(row[3]) === 'team-cleanup');
+check('every removal is written to the audit log with the team id',
+  audit52.some((row) => String(row[4]) === one52.id) && audit52.some((row) => String(row[4]) === 'registrations'),
+  audit52.length + ' audit rows');
+check('the audit detail keeps the reason',
+  audit52.some((row) => String(row[5]).indexOf('tidy up') !== -1));
+check('the remaining count matches the registrations left',
+  removed52.remaining === sandbox.readRecords_(sandbox.adminSheet_()).length,
+  removed52.remaining + ' vs ' + sandbox.readRecords_(sandbox.adminSheet_()).length);
+
+adminCall({ action: 'settings-set', session: superSession, fee: sandbox.entryFee_(), maxTeams: 60 });
 
 adminCall({ action: 'settings-set', session: superSession, fee: sandbox.entryFee_(), maxTeams: 60 });
 
