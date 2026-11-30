@@ -1,4 +1,4 @@
-# STAGING — QQSGP × YouPI PG
+# STAGING — QQGPT × YouPI PG
 
 Status: **23 October 2026.** This file records what is actually running, what was
 actually verified, and what still needs an account holder. It is not a promise
@@ -170,7 +170,7 @@ workspace without the organiser's Google session and a hosting decision.
 
 1. Open the production Sheet you already use for the event (its URL is in your
    own bookmarks; it is deliberately not written into this repository).
-2. **File → Make a copy**. Name it `QQSGP STAGING — do not take payments`.
+2. **File → Make a copy**. Name it `QQGPT STAGING — do not take payments`.
    The copy keeps the same tabs (`Registrations`, `PaymentDrafts`, `Audit`,
    `Settings`, `Notifications`) and formulas, but a different spreadsheet id.
 3. In the **copy**, delete or blank any real team rows you do not want in

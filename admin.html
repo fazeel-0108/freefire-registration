@@ -4,8 +4,8 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="robots" content="noindex, nofollow">
-  <meta name="description" content="Organiser dashboard for the QQSGP Free Fire Championship registrations.">
-  <title>Organiser Dashboard | QQSGP Free Fire</title>
+  <meta name="description" content="Organiser dashboard for the QQGPT Free Fire Championship registrations.">
+  <title>Organiser Dashboard | QQGPT Free Fire</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
@@ -21,7 +21,7 @@
       <div class="gate-brand">
         <img src="logo.png" alt="" width="44" height="48">
         <div>
-          <strong>QQSGP</strong>
+          <strong>QQGPT</strong>
           <span>Free Fire Championship</span>
         </div>
       </div>
@@ -85,7 +85,7 @@
       <div class="brand">
         <img src="logo.png" alt="" width="38" height="42">
         <div>
-          <strong>QQSGP</strong>
+          <strong>QQGPT</strong>
           <span>Organiser dashboard</span>
         </div>
       </div>
@@ -108,6 +108,8 @@
         <a href="#registrations">Registrations</a>
         <a href="#matches">Matches</a>
         <a href="#results">Results</a>
+        <a href="#qualifiers">Qualifiers</a>
+        <a href="#rules">Rules &amp; Penalties</a>
         <a href="#settings">Settings</a>
         <a href="#whatsapp">WhatsApp</a>
         <button class="btn btn-ghost btn-sm" id="tournamentRefresh" type="button">Refresh tournament</button>
@@ -277,59 +279,11 @@
         </form>
         <p class="hint">The schedule is editable at any time: change the start time, map, stage or status and save. Room ID, password and release time belong to each room below, so a reschedule never wipes a credential.</p>
 
-        <div class="room-panels" id="roomPanels">
-          <article class="room-panel" data-room="A" aria-labelledby="roomATitle">
-            <div class="room-panel-head">
-              <h3 id="roomATitle">ROOM A</h3>
-              <span class="badge" id="roomAStatus">—</span>
-            </div>
-            <form class="room-cred" data-room="A">
-              <label class="field"><span>Room ID</span><input id="roomAId" type="text" maxlength="40" autocomplete="off"></label>
-              <label class="field"><span>Room password</span><input id="roomAPassword" type="text" maxlength="40" autocomplete="off"></label>
-              <label class="field"><span>Release at (IST)</span><input id="roomARelease" type="datetime-local"></label>
-              <button class="btn btn-ghost" type="submit">Save Room A</button>
-            </form>
-            <p class="room-cred-note" id="roomACredNote">Credentials stay hidden on the website until the release time.</p>
-            <div class="table-wrap">
-              <table class="reg-table slot-table">
-                <thead><tr><th>Slot</th><th>Team</th><th><span class="sr-only">Remove</span></th></tr></thead>
-                <tbody id="roomARows"></tbody>
-              </table>
-            </div>
-            <div class="slot-copy-bar">
-              <button class="btn btn-ghost btn-sm" id="roomACopy" type="button">Copy Room A slot list</button>
-              <button class="btn btn-ghost btn-sm" id="roomAShare" type="button">Share Room A</button>
-            </div>
-          </article>
-
-          <article class="room-panel" data-room="B" aria-labelledby="roomBTitle">
-            <div class="room-panel-head">
-              <h3 id="roomBTitle">ROOM B</h3>
-              <span class="badge" id="roomBStatus">—</span>
-            </div>
-            <form class="room-cred" data-room="B">
-              <label class="field"><span>Room ID</span><input id="roomBId" type="text" maxlength="40" autocomplete="off"></label>
-              <label class="field"><span>Room password</span><input id="roomBPassword" type="text" maxlength="40" autocomplete="off"></label>
-              <label class="field"><span>Release at (IST)</span><input id="roomBRelease" type="datetime-local"></label>
-              <button class="btn btn-ghost" type="submit">Save Room B</button>
-            </form>
-            <p class="room-cred-note" id="roomBCredNote">Room B has its own Room ID and password. They never appear in Room A.</p>
-            <div class="table-wrap">
-              <table class="reg-table slot-table">
-                <thead><tr><th>Slot</th><th>Team</th><th><span class="sr-only">Remove</span></th></tr></thead>
-                <tbody id="roomBRows"></tbody>
-              </table>
-            </div>
-            <div class="slot-copy-bar">
-              <button class="btn btn-ghost btn-sm" id="roomBCopy" type="button">Copy Room B slot list</button>
-              <button class="btn btn-ghost btn-sm" id="roomBShare" type="button">Share Room B</button>
-            </div>
-          </article>
-        </div>
+        <div class="room-panels" id="roomPanels"><p class="hint">Loading rooms…</p></div>
 
         <div class="table-wrap">
           <table class="reg-table">
-            <thead><tr><th>Match</th><th>Stage</th><th>Map</th><th>Schedule</th><th>Status</th><th>Room A</th><th>Room B</th><th>Results</th><th><span class="sr-only">Edit</span></th></tr></thead>
+            <thead><tr><th>Match</th><th>Stage</th><th>Map</th><th>Schedule</th><th>Status</th><th>Rooms</th><th>Results</th><th><span class="sr-only">Edit</span></th></tr></thead>
             <tbody id="matchRows"></tbody>
           </table>
         </div>
@@ -354,19 +308,28 @@
 
         <div class="assign-bar" id="assignBar">
           <label class="field"><span>Match</span><select id="assignMatch"></select></label>
-          <label class="field"><span>Room</span><select id="assignRoom"><option>A</option><option>B</option></select></label>
+          <label class="field"><span>Room</span><select id="assignRoom"></select></label>
           <label class="field"><span>Team</span><select id="assignTeam"><option value="">Loading approved teams…</option></select></label>
           <label class="field"><span>Slot (1–12)</span><input id="assignSlot" type="number" min="1" max="12" inputmode="numeric" placeholder="Auto"></label>
           <button class="btn btn-primary" id="assignBtn" type="button">Save assignment</button>
         </div>
-        <p class="hint">A team holds one seat per match, and each room holds at most 12 teams. Leave the slot empty to take the next free one. A team already seated is refused with its room and slot. A qualified team can always be added to a later match.</p>
+
+        <div class="assign-bar">
+          <label class="field"><span>Search team</span><input id="assignSearch" type="search" autocomplete="off" placeholder="Type a team name…"></label>
+          <label class="checkbox"><input id="assignAllMatches" type="checkbox" checked><span>Apply to every configured match (same room and slot for M1–M6)</span></label>
+          <button class="btn btn-ghost" id="assignAuto" type="button">Auto-allocate free seats</button>
+        </div>
+        <p class="hint">A team holds one seat per match, and each room holds at most 12 teams. Rooms are created from the approved field: 12 teams need one room, 13 need two, 36 need three. Leave the slot empty to take the next free one. An existing seat is never moved silently — use <b>Transfer</b>, which keeps the old seat in the history.</p>
+
+        <div class="room-counts" id="roomCounts" aria-live="polite"></div>
 
         <div class="table-wrap">
           <table class="reg-table">
-            <thead><tr><th>Match</th><th>Room</th><th>Slot</th><th>Team</th><th><span class="sr-only">Actions</span></th></tr></thead>
+            <thead><tr><th>Team</th><th>Room</th><th>Slot</th><th>Assigned</th><th>Status</th><th><span class="sr-only">Actions</span></th></tr></thead>
             <tbody id="assignRows"></tbody>
           </table>
         </div>
+        <p class="hint" id="assignNote"></p>
       </section>
 
       <!-- ====================== SLOT LIST (WHATSAPP) ====================== -->
@@ -407,7 +370,7 @@
         <h3 class="org-sub" id="roomResultTitle">MATCH M1 — ROOM A</h3>
         <div class="table-wrap">
           <table class="reg-table room-result-table">
-            <thead><tr><th>Slot</th><th>Team</th><th>Placement</th><th>Kills</th><th>Placement pts</th><th>Kill pts</th><th>Total</th><th>Rank</th></tr></thead>
+            <thead><tr><th>Slot</th><th>Team</th><th>Placement</th><th>Kills</th><th>Placement pts</th><th>Kill pts</th><th>Penalty</th><th>Total</th><th>Status</th><th>Rank</th></tr></thead>
             <tbody id="roomResultRows"></tbody>
           </table>
         </div>
@@ -449,6 +412,12 @@
           <button class="btn btn-primary" id="stageShare" type="button">Share stage leaderboard</button>
         </div>
 
+        <h3 class="org-sub" id="roomOverallTitle">Room overall — ROOM A</h3>
+        <p class="hint" id="roomOverallState">Verified and published results only. An unplayed match stays empty, never zero.</p>
+        <div class="table-wrap">
+          <table class="reg-table"><thead id="roomOverallHead"><tr><th>#</th><th>Team</th><th>M1</th><th>M2</th><th>Played</th><th>Kills</th><th>Penalty</th><th>Points</th></tr></thead><tbody id="roomOverallRows"></tbody></table>
+        </div>
+
         <h3 class="org-sub">Scoring settings</h3>
         <div class="tournament-form">
           <label class="field"><span>Max active teams</span><input id="maxTeamsInput" type="number" min="0" max="1000" inputmode="numeric"></label>
@@ -463,6 +432,49 @@
             <option value="placement,kills,total">Best placement → Kills → Total</option>
           </select></label>
           <div class="form-actions"><button class="btn btn-ghost" id="scoringSave" type="button">Save tournament settings</button></div>
+        </div>
+      </section>
+
+      <!-- ====================== QUALIFIERS ====================== -->
+      <section class="panel" id="qualifiers" aria-labelledby="qualifiersTitle">
+        <div class="panel-head">
+          <div>
+            <h2 id="qualifiersTitle">Qualifiers</h2>
+            <p id="qualifierState">Choose who qualifies. The leaderboard rank never decides it.</p>
+          </div>
+          <div class="panel-tools">
+            <span class="chip" id="qualifierCount">0 selected</span>
+            <button class="btn btn-ghost" id="qualifierUnpublish" type="button">Unpublish</button>
+          </div>
+        </div>
+
+        <div class="assign-bar">
+          <label class="field"><span>Number of qualifying teams</span>
+            <input id="qualifierLimit" type="number" min="1" max="500" inputmode="numeric" placeholder="e.g. 24">
+          </label>
+          <button class="btn btn-primary" id="qualifierSave" type="button">Save selection</button>
+        </div>
+        <p class="hint">Tick any approved team from the combined board below, whatever its rank. A selected team can be removed before publishing. Nothing is shown on the website until you confirm and publish.</p>
+
+        <div class="table-wrap">
+          <table class="reg-table">
+            <thead id="qualifierBoardHead"><tr><th>Select</th><th>#</th><th>Team</th><th>Room</th><th>Slot</th><th>Played</th><th>Points</th></tr></thead>
+            <tbody id="qualifierBoardRows"></tbody>
+          </table>
+        </div>
+
+        <h3 class="org-sub">Selected qualifiers</h3>
+        <p class="hint">Each selection records who chose the team and when. Add a note while selecting if a reason should be kept.</p>
+        <div class="table-wrap">
+          <table class="reg-table">
+            <thead><tr><th>Team</th><th>Room</th><th>Slot</th><th>Note</th><th>Selected by</th><th>When</th><th><span class="sr-only">Remove</span></th></tr></thead>
+            <tbody id="qualifierSelectedRows"></tbody>
+          </table>
+        </div>
+
+        <div class="result-actions qualifier-actions">
+          <label class="checkbox"><input id="qualifierConfirm" type="checkbox"><span>I confirm this qualifier list is final.</span></label>
+          <button class="btn btn-approve" id="qualifierPublish" type="button">Confirm &amp; publish qualifiers</button>
         </div>
       </section>
 
@@ -528,6 +540,139 @@
           registered keeps the fee copied onto its row, so changing this later
           never rewrites what an older team paid.
         </p>
+      </section>
+
+      <!-- =================== RULES AND PENALTIES =================== -->
+      <section class="panel" id="rules" aria-labelledby="rulesTitle">
+        <div class="panel-head">
+          <div>
+            <h2 id="rulesTitle">Rules &amp; penalties</h2>
+            <p id="rulesState">The published rulebook, the scoring and the penalty scale.</p>
+          </div>
+          <div class="panel-tools">
+            <span class="chip" id="rulesVersionChip">Version —</span>
+            <a class="btn btn-ghost btn-sm" href="rules.html" target="_blank" rel="noopener">Preview public page ↗</a>
+          </div>
+        </div>
+
+        <div class="rules-grid">
+          <div class="rules-col">
+            <label class="field">
+              <span>Free Fire game rules</span>
+              <textarea id="rulesGameText" rows="12" spellcheck="false"
+                placeholder="### Rule 1 — Registered player names&#10;- Every player must enter their correct name."></textarea>
+            </label>
+            <p class="hint">
+              One <code>###</code> line starts a rule; each <code>-</code> line under it
+              is a point of that rule. The public page prints them in this order.
+            </p>
+
+            <label class="field">
+              <span>College event conduct and discipline</span>
+              <textarea id="rulesCollegeText" rows="9" spellcheck="false"
+                placeholder="### COLLEGE EVENT CONDUCT AND DISCIPLINE&#10;- Every participant must respect college faculty and staff."></textarea>
+            </label>
+            <p class="hint">
+              These are proposed expectations, not the college's official regulations.
+              Replace them with the college-approved wording before the event.
+            </p>
+          </div>
+
+          <div class="rules-col">
+            <div class="rules-row">
+              <label class="field">
+                <span>Placement points, 1st to 10th</span>
+                <input id="rulesPlacement" type="text" inputmode="numeric"
+                       placeholder="12, 9, 8, 7, 6, 5, 4, 3, 2, 1">
+              </label>
+              <label class="field field-narrow">
+                <span>Kill points</span>
+                <input id="rulesKill" type="number" min="0" max="10" step="0.5">
+              </label>
+            </div>
+            <p class="hint">
+              A placement past the end of the list scores 0. Changing scoring after
+              results exist needs the confirmation below and is written to the audit log.
+            </p>
+
+            <label class="field">
+              <span>Misconduct penalty scale</span>
+              <textarea id="rulesPenaltyScale" rows="5" spellcheck="false"
+                placeholder="Unapproved substitution | 3 | NO&#10;Abusive language | 5 | YES"></textarea>
+            </label>
+            <p class="hint">
+              One line per misconduct: <code>TYPE | points | warning</code>. Points are
+              your decision — the tournament never applies a fixed penalty of its own.
+            </p>
+
+            <label class="checkbox rules-confirm" id="rulesConfirmWrap" hidden>
+              <input id="rulesConfirmScoring" type="checkbox">
+              <span>Results already exist. I confirm this scoring change is approved.</span>
+            </label>
+            <label class="field" id="rulesReasonWrap" hidden>
+              <span>Reason for the scoring change</span>
+              <input id="rulesReason" type="text" maxlength="200" placeholder="Why is the scoring changing?">
+            </label>
+
+            <div class="rules-actions">
+              <button class="btn btn-ghost" id="rulesSave" type="button">Save draft</button>
+              <button class="btn btn-primary" id="rulesPublish" type="button">Publish rulebook</button>
+            </div>
+            <p class="stats-note" id="rulesMessage" role="status"></p>
+          </div>
+        </div>
+
+        <h3 class="sub-head">Recorded penalties</h3>
+        <form class="rules-row penalty-form" id="penaltyForm" autocomplete="off">
+          <label class="field">
+            <span>Match</span>
+            <select id="penaltyMatch"></select>
+          </label>
+          <label class="field">
+            <span>Team</span>
+            <select id="penaltyTeam"></select>
+          </label>
+          <label class="field">
+            <span>Misconduct type</span>
+            <input id="penaltyType" type="text" maxlength="60" placeholder="Unapproved substitution">
+          </label>
+          <label class="field field-narrow">
+            <span>Points deducted</span>
+            <input id="penaltyPoints" type="number" min="0" max="100" step="1" value="0">
+          </label>
+          <label class="checkbox penalty-warning">
+            <input id="penaltyWarning" type="checkbox">
+            <span>Warning issued</span>
+          </label>
+          <label class="field field-wide">
+            <span>Reason (shown to the team)</span>
+            <input id="penaltyReason" type="text" maxlength="300">
+          </label>
+          <label class="field field-wide">
+            <span>Referee / organiser note</span>
+            <input id="penaltyNote" type="text" maxlength="400">
+          </label>
+          <label class="field field-wide">
+            <span>Evidence link (optional)</span>
+            <input id="penaltyEvidence" type="url" maxlength="300" placeholder="https://">
+          </label>
+          <button class="btn btn-primary" id="penaltySave" type="submit">Record penalty</button>
+        </form>
+        <p class="stats-note" id="penaltyMessage" role="status"></p>
+
+        <div class="table-wrap">
+          <table class="reg-table">
+            <thead>
+              <tr>
+                <th>When</th><th>Match</th><th>Team</th><th>Misconduct</th>
+                <th>Reason</th><th>Points</th><th>Status</th><th>By</th><th></th>
+              </tr>
+            </thead>
+            <tbody id="penaltyRows">
+              <tr><td colspan="9">No penalties recorded.</td></tr>
+            </tbody>
+          </table>
+        </div>
       </section>
 
       <!-- ====================== WHATSAPP ====================== -->

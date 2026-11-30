@@ -1,6 +1,6 @@
 # Organiser accounts, PIN sign-in and sessions
 
-This document describes the multi-organiser access system added to the QQSGP
+This document describes the multi-organiser access system added to the QQGPT
 Free Fire registration project. It replaces the old model in which everybody
 shares one long "dashboard key" pasted into the browser.
 

@@ -1,4 +1,4 @@
-# Staging setup — QQSGP × YouPI PG
+# Staging setup — QQGPT × YouPI PG
 
 This folder prepares a **second, isolated copy** of the backend. It never
 touches the production Sheet, the production Apps Script project, its Script
@@ -23,7 +23,7 @@ Nothing here contains a Sheet ID, merchant key or admin key.
 1. Open the **production** Sheet from your own bookmark. Do not rename or move it.
 2. **File → Make a copy**. Name the copy:
 
-   `QQSGP STAGING — do not take payments`
+   `QQGPT STAGING — do not take payments`
 
 3. In the **copy**, delete every real team row, keeping the header row. If the
    copy has no `Settings`, `PaymentDrafts`, `Audit` or `Notifications` tab yet,
@@ -41,7 +41,7 @@ unchanged.
 
 1. With the **staging copy** open: **Extensions → Apps Script**.
    This makes a script **bound to the copy** with its own project ID.
-2. Rename the project to `QQSGP STAGING` (top-left title).
+2. Rename the project to `QQGPT STAGING` (top-left title).
 3. Build the code to paste:
 
    ```bash
@@ -108,7 +108,7 @@ unchanged.
 `clasp` was already authorised as the organiser's Google account, so the
 staging resources were created without touching production:
 
-- **Sheet:** `QQSGP STAGING - do not take payments` (new, empty). No production
+- **Sheet:** `QQGPT STAGING - do not take payments` (new, empty). No production
   row, tab or property was copied into it.
 - **Script:** a separate Apps Script project bound to that Sheet. The clean
   `Code.js` (byte-identical to `apps-script.js`), `StagingCheck.gs` and

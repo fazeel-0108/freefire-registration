@@ -162,7 +162,7 @@ check("gives the department", message.indexOf("🏫 Department: Civil Engineerin
 check("gives the registration id", message.indexOf("🆔 Registration ID: AbCdEfGhIjKlMnOpQrSt") !== -1);
 check("states the payment status", message.indexOf("💰 Payment status: Pending") !== -1);
 check("does not claim payment was confirmed", !/payment (has been )?(confirmed|received)/i.test(message));
-check("ends with the organising team", message.trim().endsWith("— QQSGP Free Fire Tournament Organizing Team"));
+check("ends with the organising team", message.trim().endsWith("— QQGPT Free Fire Tournament Organizing Team"));
 check("keeps the emoji the organiser asked for", message.indexOf("🎉") !== -1 && message.indexOf("🔥") !== -1);
 check("has no unresolved placeholders", !/{{|\}\}/.test(message));
 check("every line is filled in", message.split("\n").every((line) => line.indexOf("undefined") === -1 && line.indexOf("null") === -1));
@@ -194,7 +194,7 @@ check(
 );
 check("rejection does not promise a refund", !/refund/i.test(rejected));
 check("rejection does not claim a message was sent", !/\b(sent|delivered|messaged you)\b/i.test(rejected));
-check("rejection ends with the organising team", rejected.trim().endsWith("— QQSGP Free Fire Tournament Organizing Team"));
+check("rejection ends with the organising team", rejected.trim().endsWith("— QQGPT Free Fire Tournament Organizing Team"));
 check("rejection has no unresolved placeholders", !/{{|\}\}/.test(rejected));
 check("every rejection line is filled in", rejected.split("\n").every((line) => line.indexOf("undefined") === -1 && line.indexOf("null") === -1));
 

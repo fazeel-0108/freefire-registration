@@ -215,18 +215,22 @@ the "Registration open" pill once the new backend answers `/exec?action=stats`.
 The tournament board is organised around rooms, not matches.
 
 - **Rooms and slot assignments** — choose **Number of matches** (1–6, and the
-  same control per stage) and save. Each match shows two room panels: **ROOM A**
-  and **ROOM B**, each with its own Room ID, password, release time, twelve slots,
-  result status and copy/share button. Saving one room never writes the other,
-  and rescheduling the match never wipes either credential. The schedule form
-  (map, stage, scheduled time in IST, status, notes) sits above the panels; the
-  table under them lists every match with `12/12`, `0/12`, credential state and
-  result counts.
-- **Slot assignment** — match → room → team → slot, then **Save assignment**.
-  The table lists every seat as `Match | Room | Slot | Team` with a confirmation
-  before removing one. The server refuses a team twice in a match, two teams in
-  one slot, a thirteenth team in a room and any unapproved team, and answers a
-  duplicate with `This team is already assigned to ROOM B — Slot 7.`
+  same control per stage) and save. One panel is shown per room the tournament
+  needs (12 approved teams per room: 13 teams opens Room B, 36 opens Room C),
+  each with its own Room ID, password, release time, **map, start time, status**,
+  twelve slots, result status and copy/share button. Saving one room never
+  writes another, and rescheduling the match never wipes a credential. The
+  schedule form (map, stage, scheduled time in IST, status, notes) sits above
+  the panels; the table under them summarises each match's rooms and results.
+- **Slot assignment** — the approved team list for the selected match, with
+  **search**, a room dropdown, a slot dropdown and the current room/slot/status
+  for every team. **Auto-allocate free seats** fills empty seats only (12 per
+  room, next free slot, team-name order) and can copy the same seats to every
+  configured match. **Transfer** moves a team in one step with a required
+  reason; the old seat is kept as `WITHDRAWN` and the move is audited. A plain
+  assign never moves a seated team; the server refuses a duplicate slot, a
+  thirteenth team in a room and any unapproved team, and answers a duplicate
+  with `This team is already assigned to ROOM B — Slot 7.`
 - **Slot list** — the WhatsApp poster for one room, built from saved assignments.
   Empty seats are labelled `OPEN SLOT`; credentials appear only after that
   room's release time. **Copy every room** produces all of them at once.
@@ -236,13 +240,51 @@ The tournament board is organised around rooms, not matches.
   writes the room in one call, then *Mark submitted* → *Verify* → *Publish room*
   moves it along. Each room has its own referee photo (PNG/JPEG/WebP, max 1.5 MB,
   stored in Drive and linked to the match and room). Below the grid are the
-  **room leaderboard**, the **match leaderboard across all rooms** and the
-  **stage leaderboard** with one column per configured match, marked
-  *Provisional* until every configured match is verified and *Final* afterwards.
+  **room leaderboard**, the **match leaderboard across all rooms**, the
+  **stage leaderboard** and the **room overall** table with one column per match,
+  marked *Provisional* until every configured match is verified and *Final*
+  afterwards. A cancelled match is listed but never counted and never blocks a
+  final board. A correction needs a reason; the old and new values are written
+  to `ResultHistory` before the row changes.
+- **Qualifiers** — the combined overall board with a tick box per team, a
+  **number of qualifying teams** field and a note per selection. Rank never
+  decides qualification. The list stays private until **Confirm & publish**;
+  **Unpublish** hides it again without losing the selection, and every selection
+  and publication is audited.
 - **Scrolling** — every save and every background refresh re-renders in place.
   No section is reloaded, nothing calls `scrollIntoView` unless you press *Edit*,
   and the scroll position is re-asserted after the render, so saving an
   assignment, a schedule, credentials or results never moves the page.
+
+### Rules & penalties
+
+The **Rules & penalties** panel is one place for the rulebook, the scoring and
+misconduct deductions.
+
+- **Free Fire game rules** and **College event conduct and discipline** are
+  plain text: `### Heading` starts a rule and each `- item` is a point of it.
+  Existing wording is loaded, edited and saved; nothing is hard-coded in the
+  website. The college section is a starting draft, not the college's official
+  regulations — replace it with the college-approved wording.
+- **Placement points** (1st–10th list; further places score 0) and **kill
+  points** are the values the results engine uses. Changing them after results
+  exist needs the confirmation checkbox and a reason; the previous values are
+  kept in `scoring_previous` and the change is audited as `scoring-change`.
+- **Misconduct penalty scale** is your own table, `TYPE | points | warning`.
+  The tournament never applies a fixed penalty of its own.
+- **Save draft** keeps the edit private in the sense that it does not bump the
+  version; **Publish rulebook** bumps `rules_version`, and new registrations
+  store that number. The public page prints whatever is published.
+- **Recorded penalties** lists every row with a **Void** button for an active one
+  and a **Team notice** button that copies the wording for that leader. A
+  deduction is applied once, at read time, to that match's score and carried into
+  the match and stage boards. It cannot be recorded twice.
+- Each registration's accepted version is shown in the team drawer
+  (`Rules v1`), or `Rules acceptance not recorded` on rows written before the
+  rulebook existed.
+- Maps come from the Matches tab. A new tournament starts on the sample rotation
+  (Bermuda, NeXTerra, Kalahari, Solara, Alpine, Purgatory); changing the map of a
+  live or completed match needs the confirmation tick and is audited.
 
 ### Approve opens WhatsApp with the message typed
 
@@ -307,7 +349,7 @@ WHATSAPP.md for the templates, the webhook and the consent rules.
 ## 9. Tests performed automatically
 
 `node verify-apps-script.js` runs the real `apps-script.js` against a mocked
-Apps Script runtime: **743 checks, all passing**. They cover the registration
+Apps Script runtime: **803 checks, all passing**. They cover the registration
 contract (2–4 players, duplicate team, shared phone, department list, counters,
 cache invalidation, error containment), the dashboard API (deny by default,
 key setup, wrong key, lockout and its expiry, listing, counts, opaque ids,

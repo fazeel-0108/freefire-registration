@@ -1036,6 +1036,55 @@ footer {
 .public-table th, .public-table td { padding: 10px 12px; text-align: left; border-bottom: 1px solid rgba(255,255,255,.08); }
 .public-table th { color: #9aa3af; font-size: 10px; letter-spacing: .08em; text-transform: uppercase; }
 .public-table td:first-child { color: var(--lime, #b8ff39); font-weight: 700; }
+.public-table[hidden] { display: none; }
+
+/* One published board per match (M1, M2, …) */
+.board-caption { margin: 14px 0 0; color: #9aa3af; font-size: 12px; line-height: 1.6; }
+.match-board + .match-board {
+  margin-top: 22px; padding-top: 22px;
+  border-top: 1px solid rgba(255,255,255,.08);
+}
+.match-board-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-top: 18px; }
+.match-board-head .match-id { font-size: 15px; }
+.match-board-count { font-size: 10px; letter-spacing: .08em; text-transform: uppercase; color: #9aa3af; }
+.match-board .public-table { margin-top: 4px; }
+
+/* Room A and Room B side by side, each ranked on its own. One room = full width. */
+.room-boards {
+  display: grid; gap: 14px; margin-top: 10px;
+  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+}
+.room-boards.single { grid-template-columns: 1fr; }
+.room-board {
+  padding: 12px 14px 4px; border-radius: 14px;
+  border: 1px solid rgba(255,255,255,.09); background: rgba(255,255,255,.02);
+}
+.room-board-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+.room-board-name {
+  font: 600 11px/1 "Space Grotesk", Inter, sans-serif;
+  letter-spacing: .16em; text-transform: uppercase; color: var(--lime, #b8ff39);
+}
+
+/* One leaderboard view at a time */
+.board-tabs {
+  display: inline-flex; gap: 4px; margin-top: 2px; padding: 4px;
+  border: 1px solid rgba(255,255,255,.12); border-radius: 999px;
+  background: rgba(255,255,255,.04);
+}
+.board-tab {
+  appearance: none; border: 0; background: transparent; cursor: pointer;
+  padding: 9px 16px; border-radius: 999px;
+  font: 600 11px/1 "Space Grotesk", Inter, sans-serif;
+  letter-spacing: .08em; text-transform: uppercase; color: #9aa3af;
+  transition: background .18s ease, color .18s ease;
+}
+.board-tab:hover { color: #e6eaf0; }
+.board-tab.is-active { background: var(--lime, #b8ff39); color: #0b0e13; }
+.board-tab:focus-visible { outline: 2px solid var(--lime, #b8ff39); outline-offset: 2px; }
+@media (max-width: 620px) {
+  .board-tabs { display: flex; width: 100%; }
+  .board-tab { flex: 1; padding: 10px 8px; }
+}
 .pay-manual { display: grid; gap: 12px; padding: 4px 0; }
 .pay-manual-copy, .pay-manual-note { margin: 0; color: #cbd5e1; font-size: 13px; line-height: 1.6; }
 .pay-manual-note { color: #9aa3af; font-size: 12px; }
@@ -1054,3 +1103,12 @@ footer {
   letter-spacing: .18em; text-transform: uppercase; color: var(--muted, #B5BAC3);
 }
 .room-block .room-seats { display: block; margin-top: 6px; font-size: 11px; color: var(--muted, #B5BAC3); }
+/* ------------------ multi-room public boards ------------------ */
+.public-qualifiers { margin: 18px 0 4px; padding: 16px; border-radius: 14px; border: 1px solid rgba(184,255,57,.28); background: rgba(184,255,57,.06); }
+.qualifier-banner p { margin: 0; font-size: 10px; letter-spacing: .12em; color: #9aa3af; }
+.qualifier-banner h3 { margin: 4px 0 6px; }
+.qualifier-note { margin: 0; font-size: 12px; color: #9aa3af; }
+.qualifier-list { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 6px; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); }
+.qualifier-list li { display: flex; flex-direction: column; gap: 2px; padding: 8px 10px; border-radius: 10px; background: rgba(255,255,255,.04); }
+.qualifier-team { font-weight: 700; }
+.qualifier-meta { font-size: 11px; color: #9aa3af; }

@@ -46,7 +46,7 @@ const payManualBack = document.getElementById("payManualBack");
 const payManualStatus = document.getElementById("payManualStatus");
 const scheduleGrid = document.getElementById("scheduleGrid");
 const publicLeaderboard = document.getElementById("publicLeaderboard");
-const publicResultRows = document.getElementById("publicResultRows");
+const publicMatchResults = document.getElementById("publicMatchResults");
 
 const departmentDropdown = document.getElementById("departmentDropdown");
 const departmentTrigger = document.getElementById("departmentTrigger");
@@ -898,8 +898,18 @@ form.addEventListener("submit", async (event) => {
     return;
   }
 
+  // The tournament rules are mandatory: no entry without accepting them. The
+  // backend enforces the same rule, so bypassing this page changes nothing.
+  const rulesBox = document.getElementById("rulesAccepted");
+  if (rulesBox && !rulesBox.checked) {
+    alert("Please read and accept the tournament game rules and the college event conduct rules before submitting.");
+    rulesBox.focus();
+    return;
+  }
+
   // Optional WhatsApp opt-in. Only a ticked box counts, and the server stores
   // the value with a timestamp so an organiser can prove when it was given.
+  // It is deliberately separate from accepting the rules.
   const consentBox = document.getElementById("whatsappConsent");
   const whatsappConsent = !!(consentBox && consentBox.checked);
 
@@ -910,6 +920,7 @@ form.addEventListener("submit", async (event) => {
     confirmed: true,
     leaderName: members[0].name,
     leaderWhatsApp: members[0].whatsapp,
+    rulesAccepted: true,
     whatsappConsent,
     consentAt: whatsappConsent ? new Date().toISOString() : "",
     members
@@ -1173,7 +1184,10 @@ function renderSchedule(data) {
           : '<p class="room-locked">' + boardEscape(room.label || "Room details") +
             ' release at ' + boardEscape(room.releaseAt || "the published time") + '.</p>';
         return '<div class="room-block"><span class="room-name">' + boardEscape(room.label || "ROOM A") + '</span>' +
-          body + '<span class="room-seats">' + Number(room.seats || 0) + '/12 teams</span></div>';
+          body + '<span class="room-seats">' + Number(room.seats || 0) + '/12 teams' +
+          (room.map ? ' · ' + boardEscape(room.map) : '') +
+          (room.scheduledLabel ? ' · ' + boardEscape(room.scheduledLabel) : '') +
+          (room.status ? ' · ' + boardEscape(room.status) : '') + '</span></div>';
       }).join("")
       : (match.room
         ? '<div class="room-reveal"><span>ROOM ID</span><b>' + boardEscape(match.room.id || "—") + '</b><span>PASSWORD</span><b>' + boardEscape(match.room.password || "—") + '</b></div>'
@@ -1186,21 +1200,203 @@ function renderSchedule(data) {
   }).join("");
 }
 
+/* The stats board and the per-match results sit behind one switcher, so the
+   card shows a single view at a time instead of two stacked tables. */
+const boardTabs = Array.prototype.slice.call(document.querySelectorAll("[data-board-tab]"));
+const boardPanels = Array.prototype.slice.call(document.querySelectorAll("[data-board-panel]"));
+
+function showBoardPanel(name) {
+  boardTabs.forEach((tab) => {
+    const active = tab.getAttribute("data-board-tab") === name;
+    tab.classList.toggle("is-active", active);
+    tab.setAttribute("aria-selected", active ? "true" : "false");
+  });
+  boardPanels.forEach((panel) => {
+    panel.hidden = panel.getAttribute("data-board-panel") !== name;
+  });
+}
+
+boardTabs.forEach((tab) => {
+  tab.addEventListener("click", () => showBoardPanel(tab.getAttribute("data-board-tab")));
+});
+
+/* Match columns are read from the rows themselves, so a four-match event never
+   prints two empty M5 and M6 columns. */
+function matchColumnIds(rows) {
+  const found = {};
+  (rows || []).forEach((row) => {
+    Object.keys(row.byMatch || {}).forEach((id) => { if (/^M[1-6]$/.test(id)) found[id] = true; });
+  });
+  return Object.keys(found).sort();
+}
+
 function renderPublishedResults(data) {
-  const leaderboard = data && data.leaderboard ? data.leaderboard : [];
+  const leaderboard = (data && (data.overallBoard || data.leaderboard)) || [];
   const results = data && data.results ? data.results : [];
+  const ids = matchColumnIds(leaderboard);
+  const head = document.getElementById("publicOverallHead");
+  if (head) {
+    head.innerHTML = '<tr><th>#</th><th>Team</th><th>Room</th><th>Slot</th>' +
+      ids.map((id) => '<th>' + boardEscape(id) + '</th>').join("") +
+      '<th>Played</th><th>Kills</th><th>Penalty</th><th>Points</th></tr>';
+  }
   if (publicLeaderboard) {
     publicLeaderboard.innerHTML = leaderboard.length
-      ? leaderboard.map((row) => '<tr><td>' + row.rank + '</td><td>' + boardEscape(row.teamName) + '</td><td>' + (row.booyah || 0) + '</td><td>' + row.matches + '</td><td>' + (row.bestPlacement || "—") + '</td><td>' + row.kills + '</td><td><b>' + row.total + '</b></td></tr>').join("")
-      : '<tr><td colspan="7">No published standings yet.</td></tr>';
+      ? leaderboard.map((row) => '<tr><td>' + row.rank + '</td><td>' + boardEscape(row.teamName) +
+        '</td><td>' + boardEscape(row.room || "—") + '</td><td>' + (row.slot || "—") + '</td>' +
+        ids.map((id) => '<td>' + (row.byMatch && row.byMatch[id] !== undefined ? row.byMatch[id] : "—") + '</td>').join("") +
+        '<td>' + row.matches + '</td><td>' + row.kills + '</td><td>' +
+        (row.penaltyPoints ? '−' + row.penaltyPoints : '0') + '</td><td><b>' + row.total + '</b></td></tr>').join("")
+      : '<tr><td colspan="' + (ids.length + 7) + '">No published standings yet.</td></tr>';
   }
-  if (publicResultRows) {
-    publicResultRows.innerHTML = results.length
-      ? results.map((row) => '<tr><td>#' + (row.rank || row.placement) + '</td><td>' + boardEscape(row.matchId) +
-        (row.roomLabel ? ' · ' + boardEscape(row.roomLabel) : '') + '</td><td>' + boardEscape(row.teamName) +
-        '</td><td>' + row.placement + '</td><td>' + row.kills + '</td><td>' + row.total + '</td></tr>').join("")
-      : '<tr><td colspan="6">No published match results yet.</td></tr>';
+  if (publicMatchResults) renderMatchBoards(data, results);
+  renderRoomOveralls(data);
+  renderStageBoards(data);
+  renderQualifiers(data);
+}
+
+/* One cumulative table per room. Each room is independent, so Room B's total
+   is never folded into Room A's. */
+function renderRoomOveralls(data) {
+  const target = document.getElementById("publicRoomOveralls");
+  if (!target) return;
+  const byStage = (data && data.roomOveralls) || {};
+  const blocks = [];
+  Object.keys(byStage).forEach((stage) => {
+    const rooms = byStage[stage] || {};
+    Object.keys(rooms).forEach((code) => {
+      const board = rooms[code] || {};
+      const rows = board.rows || [];
+      if (!rows.length) return;
+      const ids = matchColumnIds(rows);
+      blocks.push('<div class="match-board">' +
+        '<div class="match-board-head"><span class="match-id">ROOM ' + boardEscape(code) + '</span>' +
+        '<span class="match-board-count">' + boardEscape(stage) + ' · ' + (board.final ? "final" : "provisional") + '</span></div>' +
+        '<div class="table-wrap public-table"><table>' +
+        '<thead><tr><th>#</th><th>Team</th>' + ids.map((id) => '<th>' + boardEscape(id) + '</th>').join("") +
+        '<th>Played</th><th>Kills</th><th>Penalty</th><th>Points</th></tr></thead><tbody>' +
+        rows.map((row) => '<tr><td>' + row.rank + '</td><td>' + boardEscape(row.teamName) + '</td>' +
+          ids.map((id) => '<td>' + (row.byMatch && row.byMatch[id] !== undefined ? row.byMatch[id] : "—") + '</td>').join("") +
+          '<td>' + row.matches + '</td><td>' + row.kills + '</td><td>' +
+          (row.penaltyPoints ? '−' + row.penaltyPoints : '0') + '</td><td><b>' + row.total + '</b></td></tr>').join("") +
+        '</tbody></table></div></div>');
+    });
+  });
+  target.innerHTML = blocks.length ? blocks.join("")
+    : '<p class="board-empty">No published room standings yet.</p>';
+}
+
+/* Stage overall tables, including a cancelled match marked as never counted. */
+function renderStageBoards(data) {
+  const target = document.getElementById("publicStageBoards");
+  if (!target) return;
+  const boards = (data && data.stageBoards) || {};
+  const blocks = [];
+  Object.keys(boards).forEach((stage) => {
+    const board = boards[stage] || {};
+    const rows = board.rows || [];
+    if (!rows.length) return;
+    const info = board.matches || [];
+    const ids = info.map((m) => m.id);
+    const cancelled = info.filter((m) => m.cancelled).map((m) => m.id);
+    blocks.push('<div class="match-board">' +
+      '<div class="match-board-head"><span class="match-id">' + boardEscape(stage) + '</span>' +
+      '<span class="match-board-count">' + (board.final ? "final" : "provisional") +
+      (cancelled.length ? " · cancelled: " + boardEscape(cancelled.join(", ")) : "") + '</span></div>' +
+      '<div class="table-wrap public-table"><table>' +
+      '<thead><tr><th>#</th><th>Team</th>' + ids.map((id) => '<th>' + boardEscape(id) + '</th>').join("") +
+      '<th>Kills</th><th>Penalty</th><th>Points</th></tr></thead><tbody>' +
+      rows.map((row) => '<tr><td>' + row.rank + '</td><td>' + boardEscape(row.teamName) + '</td>' +
+        ids.map((id) => '<td>' + (row.byMatch && row.byMatch[id] !== undefined ? row.byMatch[id] : "—") + '</td>').join("") +
+        '<td>' + row.kills + '</td><td>' + (row.penaltyPoints ? '−' + row.penaltyPoints : '0') +
+        '</td><td><b>' + row.total + '</b></td></tr>').join("") +
+      '</tbody></table></div></div>');
+  });
+  target.innerHTML = blocks.length ? blocks.join("")
+    : '<p class="board-empty">No published stage standings yet.</p>';
+}
+
+/* Only the confirmed qualifier list is ever shown here. */
+function renderQualifiers(data) {
+  const target = document.getElementById("publicQualifiers");
+  if (!target) return;
+  const state = (data && data.qualifiers) || {};
+  const teams = state.confirmed ? (state.selected || []) : [];
+  if (!teams.length) {
+    target.hidden = true;
+    target.innerHTML = "";
+    return;
   }
+  target.hidden = false;
+  target.innerHTML = '<div class="qualifier-banner"><p>QUALIFIED TEAMS</p>' +
+    '<h3>' + teams.length + ' team' + (teams.length === 1 ? "" : "s") + ' qualified</h3>' +
+    '<p class="qualifier-note">Confirmed by the organisers' +
+    (state.confirmedAt ? " on " + boardEscape(String(state.confirmedAt).slice(0, 10)) : "") +
+    '. Selection is not automatic from the leaderboard.</p></div>' +
+    '<ul class="qualifier-list">' + teams.map((team) => '<li>' +
+      '<span class="qualifier-team">' + boardEscape(team.teamName || team.teamId) + '</span>' +
+      '<span class="qualifier-meta">' + boardEscape(team.room ? "Room " + team.room : "") +
+      (team.slot ? " · Slot " + team.slot : "") +
+      (team.note ? " · " + boardEscape(team.note) : "") + '</span></li>').join("") + '</ul>';
+}
+
+/* One board per match, M1 through M6 in order. The server already ranks each
+   match with the organiser's tie-breakers, so this only groups and prints. */
+function matchBoardGroups(data, results) {
+  const order = ["M1", "M2", "M3", "M4", "M5", "M6"];
+  const boards = data && data.matchBoards && typeof data.matchBoards === "object" ? data.matchBoards : null;
+  if (boards) {
+    return order.filter((id) => Array.isArray(boards[id]) && boards[id].length)
+      .map((id) => [id, boards[id]]);
+  }
+  /* Fallback for an older backend that only sends the flat list. */
+  const grouped = {};
+  results.forEach((row) => {
+    const id = String(row && row.matchId ? row.matchId : "");
+    if (!order.includes(id)) return;
+    if (!grouped[id]) grouped[id] = [];
+    grouped[id].push(row);
+  });
+  return order.filter((id) => grouped[id]).map((id) => [id, grouped[id]]);
+}
+
+function renderMatchBoards(data, results) {
+  const groups = matchBoardGroups(data, results);
+  if (!groups.length) {
+    publicMatchResults.innerHTML = '<p class="board-empty">No published match results yet.</p>';
+    return;
+  }
+  publicMatchResults.innerHTML = groups.map((group) => {
+    const rows = group[1].slice().sort((a, b) => (Number(a.rank || 0) - Number(b.rank || 0)));
+    /* Each room keeps its own #1..#12. Rooms are never merged into one table,
+       and a match that used only one room simply shows one table. */
+    const byRoom = new Map();
+    rows.forEach((row) => {
+      const key = String(row.room || "A").toUpperCase();
+      if (!byRoom.has(key)) byRoom.set(key, []);
+      byRoom.get(key).push(row);
+    });
+    const rooms = Array.from(byRoom.keys()).sort();
+    const roomTables = rooms.map((key) => {
+      const list = byRoom.get(key);
+      const label = list[0].roomLabel || ("Room " + key);
+      const body = list.map((row, index) => '<tr><td>' + (index + 1) + '</td><td>' + boardEscape(row.teamName) +
+        '</td><td>' + (row.placement || "—") + '</td><td>' + (row.placementPoints || 0) +
+        '</td><td>' + (row.kills || 0) + '</td><td>' + (row.killPoints || 0) +
+        '</td><td>' + (row.penaltyPoints ? '−' + row.penaltyPoints : '0') +
+        '</td><td><b>' + (row.total || 0) + '</b></td></tr>').join("");
+      return '<div class="room-board">' +
+        '<div class="room-board-head"><span class="room-board-name">' + boardEscape(label) + '</span>' +
+        '<span class="match-board-count">' + list.length + (list.length === 1 ? ' team' : ' teams') + '</span></div>' +
+        '<div class="table-wrap public-table"><table>' +
+        '<thead><tr><th>#</th><th>Team</th><th>Position</th><th>Pl. points</th><th>Kills</th><th>Kill points</th><th>Penalty</th><th>Points</th></tr></thead>' +
+        '<tbody>' + body + '</tbody></table></div></div>';
+    }).join("");
+    return '<div class="match-board">' +
+      '<div class="match-board-head"><span class="match-id">' + boardEscape(group[0]) + '</span>' +
+      '<span class="match-board-count">' + rows.length + (rows.length === 1 ? ' team' : ' teams') + ' published</span></div>' +
+      '<div class="room-boards' + (rooms.length === 1 ? ' single' : '') + '">' + roomTables + '</div></div>';
+  }).join("");
 }
 
 let boardRefreshTimer = null;
@@ -1240,7 +1436,7 @@ async function loadPublicBoards() {
     const results = await getAction("results");
     if (results && results.ok) renderPublishedResults(results);
   } catch (error) {
-    if (publicLeaderboard) publicLeaderboard.innerHTML = '<tr><td colspan="5">Standings are unavailable right now.</td></tr>';
+    if (publicLeaderboard) publicLeaderboard.innerHTML = '<tr><td colspan="8">Standings are unavailable right now.</td></tr>';
   }
 }
 

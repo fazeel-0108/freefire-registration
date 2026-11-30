@@ -104,7 +104,7 @@ if (stagingId) {
 }
 
 const checklist = [
-  "QQSGP STAGING — setup checklist",
+  "QQGPT STAGING — setup checklist",
   "",
   "Project: " + (stagingId ? mask(stagingId) : "not linked yet (set STAGING_SCRIPT_ID and rerun)"),
   "Production project seen by this build: " + (productionId ? mask(productionId) : "not found locally"),

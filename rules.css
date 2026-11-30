@@ -166,3 +166,80 @@
   font-size: 13px; line-height: 1.85;
 }
 .fee-copy strong { color: var(--text); }
+
+/* ==================================================================
+   Rulebook sections: game rules, college conduct, scoring tables,
+   penalties and the map rotation.
+   ================================================================== */
+
+.rules-version {
+  margin: 0; color: var(--muted);
+  font: 600 11px Inter, sans-serif; letter-spacing: .12em; text-transform: uppercase;
+}
+
+.toc-list { margin: 14px 0 0; padding-left: 20px; display: grid; gap: 8px; }
+.toc-list li { color: var(--muted); font-size: 13px; }
+.toc-list a { color: var(--text); text-decoration: none; border-bottom: 1px solid transparent; }
+.toc-list a:hover { color: var(--accent); border-bottom-color: rgba(var(--accent-rgb), .5); }
+
+.rule-block { padding: 18px 0; border-top: 1px solid var(--line); }
+.rule-block:first-child { border-top: 0; padding-top: 4px; }
+.rule-block h3 {
+  margin: 0 0 10px; color: var(--text);
+  font: 700 15px/1.4 "Space Grotesk", sans-serif; letter-spacing: -.01em;
+}
+.rule-block ul, .rule-card > div > ol { margin: 0; padding-left: 20px; display: grid; gap: 7px; }
+.rule-block li, .rule-card > div > ol li { color: var(--muted); font-size: 13px; line-height: 1.75; }
+
+#collegeRules h3 { margin-top: 4px; }
+
+.rule-lead { margin: 0 0 14px; color: var(--muted); font-size: 13px; line-height: 1.8; max-width: 70ch; }
+.rule-note {
+  margin: 16px 0 0; padding-left: 14px;
+  border-left: 2px solid rgba(var(--silver-rgb), .45);
+  color: #8b93a1; font-size: 12px; line-height: 1.8; max-width: 70ch;
+}
+.rule-formula {
+  margin: 6px 0 14px; padding: 14px 16px;
+  border: 1px solid rgba(var(--accent-rgb), .32); border-radius: 12px;
+  background: rgba(var(--accent-rgb), .06);
+  color: var(--text); font: 700 clamp(15px, 2.4vw, 19px)/1.4 "Space Grotesk", sans-serif;
+}
+.rule-warning {
+  margin: 16px 0 0; padding: 14px 16px; border-radius: 12px;
+  border: 1px solid rgba(255, 196, 66, .35);
+  background: rgba(255, 196, 66, .07);
+  color: #e8d6a8; font-size: 12.5px; line-height: 1.8;
+}
+.rule-warning strong { color: #ffd777; }
+
+.rule-table-wrap { overflow-x: auto; border: 1px solid var(--line); border-radius: 14px; }
+.rule-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.rule-table th, .rule-table td {
+  padding: 10px 14px; text-align: left;
+  border-bottom: 1px solid rgba(255, 255, 255, .07);
+}
+.rule-table th {
+  color: #9aa3af; font: 600 10px Inter, sans-serif;
+  letter-spacing: .1em; text-transform: uppercase; white-space: nowrap;
+}
+.rule-table td { color: var(--muted); }
+.rule-table td:last-child { text-align: right; font-variant-numeric: tabular-nums; }
+.rule-table th:last-child { text-align: right; }
+.rule-table tbody tr:last-child td { border-bottom: 0; }
+.rule-table td b { color: var(--text); }
+
+@media (max-width: 620px) {
+  .rule-table { font-size: 12px; }
+  .rule-table th, .rule-table td { padding: 9px 11px; }
+  .rule-table th { white-space: normal; }
+  .rule-formula { font-size: 14px; }
+}
+
+@media print {
+  .rules-version, .rule-lead, .rule-note { color: #333 !important; }
+  .rule-block li, .rule-card > div > ol li { color: #111 !important; }
+  .rule-table th, .rule-table td { border-color: #ccc; color: #111; }
+  .rule-formula, .rule-warning { border-color: #bbb; background: none; color: #111; }
+  .rule-warning strong { color: #111; }
+}

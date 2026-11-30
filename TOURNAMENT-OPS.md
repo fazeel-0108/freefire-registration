@@ -1,4 +1,4 @@
-# QQSGP Tournament Operations
+# QQGPT Tournament Operations
 
 This document describes the room-based tournament board used by the organiser
 dashboard and the public site. It is written for the organiser who deploys the
@@ -15,11 +15,12 @@ spreadsheet per room, match or stage.
 | --- | --- | --- |
 | `Registrations` | Every squad, its players, status, note, consent and payment columns. | Never edited or merged by the tournament code. `Team ID` (column 27) is the stable identity. |
 | `Matches` | One row for each match, M1–M6. | Seeded once when missing. Holds stage, map, schedule, status and a copy of Room A's credentials for legacy readers. M7 must never exist. |
-| `TournamentRooms` | One row per **match + room**: `Match ID, Room, Room ID, Room Password, Release At, Notes, Updated At, Updated By`. | Room A and Room B each own their credentials and their release instant. A room id/password cannot be saved without a release time. |
+| `TournamentRooms` | One row per **match + room**: `Match ID, Room, Room ID, Room Password, Release At, Notes, Updated At, Updated By, Map, Scheduled At, Status, Published At`. | Every room owns its credentials, release instant, map, start time and status. A blank map/time/status inherits the `Matches` row, which is how rows written before these columns behave. A room id/password cannot be saved without a release time. |
 | `MatchTeams` | One row per team per match, now with a `Room` column. | A team holds one active seat per match. Removing a team sets `State = WITHDRAWN`; the row is never deleted. A blank room on an old row reads as Room A. |
-| `Results` | Placement, kills, points, status per team per match, now with a `Room` column. | Room A and Room B are saved, verified and published separately. Draft rows are private. |
+| `Results` | Placement, kills, points, status per team per match, now with a `Room` column. | Each room is saved, verified and published separately. Draft rows are private, and `PUBLISHED` is terminal: submitting or verifying a room never takes a published result off the website. |
+| `ResultHistory` | One row per corrected result: old and new placement, kills, points, status, reason, organiser and time. | Written before a result row is replaced, so a correction never destroys what the result used to be. |
 | `Evidence` | Referee photo link per match and room: file id, URL, name, MIME type, size, uploader, timestamp, stage. | Optional. Never required to save a result. |
-| `Settings` | Fee, `max_teams`, `match_count`, `stage_match_counts`, scoring and tie-breakers. | One place for the tournament's configuration. |
+| `Settings` | Fee, `max_teams`, `match_count`, `stage_match_counts`, scoring, tie-breakers and the `qualifiers` selection. | One place for the tournament's configuration. |
 | `Audit` | Who changed what, including result corrections with the previous value. | Append-only. |
 
 Registration history, payment history and the organiser accounts are untouched
@@ -35,15 +36,26 @@ A separate hard limit applies inside a room: **12 seats**, enforced on the serve
 
 ## 2. Rooms first
 
-A match is played in **Room A** and **Room B** at the same time. Each room has:
+Rooms are created from the approved field, one per 12 teams, up to
+`CONFIG.MAX_ROOMS` (eight, A–H):
 
-- its own Room ID and password (never shown in the other room),
-- its own release time (India time, Asia/Kolkata),
-- its own twelve slots,
-- its own result table, result status, evidence photo and leaderboard.
+| Approved teams | Rooms |
+| --- | --- |
+| 12 | Room A |
+| 13–24 | Room A, Room B |
+| 25–36 | Room A, Room B, Room C |
+| 37–48 | Room A–D |
+| 49–60 | Room A–E |
 
-The dashboard opens **Rooms and slot assignments** with two room panels side by
-side. Each panel has the credential form, the 12-slot roster and its own
+`roomsNeededFor_(n)` is the only place that rule is written. A room that already
+holds a seat, a credential or a result stays open, so withdrawing a team can
+never hide history. Empty rooms are never created.
+
+Every room has its own Room ID, password, release time, map, start time, status,
+twelve slots, result table, result status, evidence photo and leaderboard.
+
+The dashboard opens **Rooms and slot assignments** with one panel per room.
+Each panel has the credential and schedule form, the 12-slot roster and its own
 *Copy slot list* / *Share* button.
 
 1. Choose **Number of matches** (1–6) and save. Only those match numbers are
@@ -64,10 +76,20 @@ side. Each panel has the credential form, the 12-slot roster and its own
 ### Slot rules (checked on the server, not only in the browser)
 
 - One team, one seat per match. A second attempt is refused with
-  `This team is already assigned to ROOM B — Slot 7.`
+  `This team is already assigned to ROOM B — Slot 7.` and a pointer to
+  **Transfer**.
 - Two teams cannot share a slot in the same match and room. The same slot number
-  in the other room is free.
-- A room refuses a thirteenth team. The other room still accepts it.
+  in another room is free.
+- A room refuses a thirteenth team. Another room still accepts it.
+- **Auto-allocate free seats** fills only empty seats, in team-name order,
+  Room A slot 1 onwards. It never moves an existing seat and never fills a room
+  beyond 12.
+- **Transfer** is one atomic move: capacity and slot are validated for every
+  match first, the old seat becomes `WITHDRAWN`, a new active seat is written,
+  and the move is audited with who, when and why. Stored results never move: a
+  result already recorded in a room keeps that room's `Room` value.
+- `Apply to every configured match` (ticked by default) gives a team the same
+  room and slot for M1–M6 in one call.
 - Only an `APPROVED` registration can be seated; an unknown or unapproved team is
   refused.
 - Removing a seat is a confirmation step. A published result is kept for the
@@ -94,7 +116,7 @@ The poster and the copy/share text are generated from saved assignments, never
 from typed samples:
 
 ```
-🏆 QQSGP FREE FIRE TOURNAMENT
+🏆 QQGPT FREE FIRE TOURNAMENT
 
 MATCH: M2
 ROOM: ROOM B
@@ -125,7 +147,7 @@ are added only after that room's release time.
    while any of its rows is still a draft. `Unpublish room` withdraws it without
    deleting the data.
 5. Attach an optional **Referee photo**: PNG, JPEG or WebP up to 1.5 MB, stored
-   in the Drive folder `QQSGP Referee Evidence`, linked to the match, room, stage,
+   in the Drive folder `QQGPT Referee Evidence`, linked to the match, room, stage,
    uploader and time. The link is visible to signed-in organisers.
 6. A verified or published row cannot be overwritten silently: the save is
    refused with a correction warning, and a confirmed correction is written to
@@ -134,13 +156,57 @@ are added only after that room's release time.
 ### Scoring
 
 ```
-placement_points[placement - 1] + (kills × kill_points)
+total = placement_points[placement - 1] + (kills × kill_points) − penalty_points
 ```
 
-Defaults: `12, 9, 8, 7, 6, 5, 4, 3, 2, 1` for 1st–10th and `1` per kill, both
-editable in **Scoring settings** (`placement_points`, `kill_points`). Tie-breakers
-are configurable (`tie_breakers`, default `total,kills,placement`), and the
-order changes both the room boards and the combined boards.
+Defaults: `12, 9, 8, 7, 6, 5, 4, 3, 2, 1` for 1st–10th (11th and 12th score 0)
+and `1` per kill, both editable in **Rules & penalties** (`placement_points`,
+`kill_points`). Tie-breakers are configurable (`tie_breakers`, default
+`total,kills,placement`), and the order changes both the room boards and the
+combined boards.
+
+## 4a. Rules, penalties and the map rotation
+
+Everything the public rulebook prints comes from the same Settings values the
+scoring engine reads, so the page and the results can never disagree.
+
+| Setting key | What it holds |
+| --- | --- |
+| `rules_game` | The Free Fire game rules as `[{title, items}]` |
+| `rules_college` | The college conduct expectations as `[{title, items}]` |
+| `rules_version` | The published version copied onto every accepted registration |
+| `rules_published_at` | When that version was published |
+| `penalty_scale` | The organiser's own misconduct → points → warning table |
+| `scoring_previous` | The scoring values replaced by an approved mid-tournament change |
+
+**Editing and publishing.** In **Rules & penalties**, edit the two textareas
+(`### Heading` starts a rule, `- item` adds a point), the placement list, the
+kill points and the penalty scale, then **Save draft**. **Publish rulebook**
+bumps `rules_version`; new registrations store that number.
+
+**Changing scoring mid-tournament.** Placements, kill points and the penalty
+scale are configurable. Once any result exists, a scoring change is refused
+unless it is confirmed and given a reason; the old values are kept in
+`scoring_previous`, and the change is written to `Audit` as `scoring-change`.
+
+**Penalties.** `Penalties` tab, one row per confirmed misconduct: penalty id,
+timestamp, match, stage, team id and name, room, misconduct type, reason,
+warning, points deducted, note, evidence link, status (`ACTIVE`/`VOID`), and who
+created/updated it.
+
+- The deduction is applied once, at read time, by `applyPenalties_` — the
+  stored result keeps its gross points, and every board uses the adjusted total.
+- The same penalty cannot be recorded twice; void the existing row instead.
+- Each save and each void is recorded in `Audit` (`penalty-save`, `penalty-void`).
+- **Team notice** builds the wording for the affected leader. Nothing is sent
+  automatically; copy it and send it yourself.
+
+**Maps.** The Matches tab is the source of truth. A new tournament is seeded
+with the sample rotation `M1 Bermuda, M2 NeXTerra, M3 Kalahari, M4 Solara,
+M5 Alpine, M6 Purgatory`, and only the configured matches (1–6) are listed.
+Changing a planned map is allowed. Changing the map of a live or completed match
+needs the confirmation tick, and either way the old → new map is written to
+`Audit` as `match-map`.
 
 ## 5. The three leaderboards
 

@@ -1,5 +1,5 @@
 /* ==================================================================
-   QQSGP organiser dashboard
+   QQGPT organiser dashboard
    Same tokens as the public site: black, graphite, silver, red.
    ================================================================== */
 
@@ -800,3 +800,44 @@ textarea.wa-input { resize: vertical; }
 @media (max-width: 620px) {
   .result-picker { grid-template-columns: 1fr; }
 }
+
+/* ==================================================================
+   Rules & penalties panel
+   ================================================================== */
+
+.rules-grid {
+  display: grid; gap: 22px; margin-top: 6px;
+  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+}
+.rules-col { display: grid; gap: 14px; align-content: start; }
+.rules-row { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; }
+.rules-row .field { flex: 1 1 220px; }
+.rules-row .field-narrow { flex: 0 0 120px; }
+.rules-row .field-wide { flex: 1 1 100%; }
+#rulesGameText { min-height: 220px; font-family: Inter, sans-serif; font-size: 12.5px; line-height: 1.7; }
+#rulesCollegeText, #rulesPenaltyScale { min-height: 130px; font-family: Inter, sans-serif; font-size: 12.5px; line-height: 1.7; }
+.rules-actions { display: flex; flex-wrap: wrap; gap: 10px; }
+.rules-confirm { margin-top: 2px; }
+.sub-head {
+  margin: 26px 0 12px; padding-top: 18px;
+  border-top: 1px solid var(--line);
+  color: var(--text); font: 600 13px/1.4 "Space Grotesk", sans-serif;
+  letter-spacing: .04em; text-transform: uppercase;
+}
+.penalty-form { padding: 14px; border: 1px solid var(--line); border-radius: 14px; background: rgba(255,255,255,.02); }
+.penalty-form .btn { align-self: flex-end; }
+.penalty-warning { align-self: center; }
+tr.is-muted td { opacity: .55; }
+[data-kind="error"] { color: #ff8f8f; }
+[data-kind="ok"] { color: var(--accent-2, #b8ff39); }
+/* ------------------ multi-room dashboard additions ------------------ */
+.room-pill { display: inline-flex; align-items: baseline; gap: 4px; padding: 2px 7px; margin: 1px 2px 1px 0; border-radius: 999px; background: rgba(255,255,255,.06); font-size: 12px; }
+.room-pill small { color: var(--muted); font-size: 10px; letter-spacing: .04em; }
+.room-counts { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0; }
+.room-count { padding: 4px 10px; border-radius: 999px; background: rgba(255,255,255,.05); font-size: 12px; }
+.room-count.is-full { background: rgba(63,185,80,.14); }
+.room-reason { grid-column: 1 / -1; }
+.badge-warn { border-color: rgba(210,153,34,.5); color: #d29922; }
+.reg-table tr.is-qualifier { background: rgba(184,255,57,.07); }
+.qualifier-actions { align-items: center; gap: 16px; }
+.qualifier-actions .checkbox { margin: 0; }

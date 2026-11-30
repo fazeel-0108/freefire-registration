@@ -1,6 +1,6 @@
 /*
   ================================================================
-  QQSGP FREE FIRE TOURNAMENT — REGISTRATION BACKEND
+  QQGPT FREE FIRE TOURNAMENT — REGISTRATION BACKEND
   Quli Qutub Shah Government Polytechnic
   ================================================================
 
@@ -119,17 +119,22 @@ var CONFIG = {
   RESULT_SHEET_NAME: 'Results',
   ROOM_SHEET_NAME: 'TournamentRooms',
   EVIDENCE_SHEET_NAME: 'Evidence',
+  // Every overwritten result keeps its before/after here. A correction never
+  // erases what the result used to be.
+  RESULT_HISTORY_SHEET_NAME: 'ResultHistory',
   // The ONE place the tournament's match numbers live. The tournament plays
   // at most six matches, so M7 must never exist: the dashboard lists this
   // list only, and no code path appends an id to it.
   MATCH_IDS: ['M1', 'M2', 'M3', 'M4', 'M5', 'M6'],
-  // Each match is played in these rooms, every room with its own 12 slots and
-  // its own Room ID / password. Add a code here to add a room everywhere.
+  // Every match is played in rooms of 12 slots. Rooms are created from the
+  // number of approved teams (one per 12, at least one), so a 36-team field is
+  // Room A, B and C. This is only the hard ceiling: A..MAX_ROOMS.
   MATCH_ROOMS: ['A', 'B'],
+  MAX_ROOMS: 8,
   DEFAULT_MATCH_COUNT: 6,
   // A referee photo is optional evidence, never required to save a result.
   EVIDENCE_MAX_BYTES: 1572864,
-  EVIDENCE_FOLDER: 'QQSGP Referee Evidence',
+  EVIDENCE_FOLDER: 'QQGPT Referee Evidence',
   DEFAULT_PLACEMENT_POINTS: [12, 9, 8, 7, 6, 5, 4, 3, 2, 1],
   DEFAULT_KILL_POINTS: 1,
   // Match times are always written and displayed in Indian Standard Time,
@@ -137,6 +142,23 @@ var CONFIG = {
   TIMEZONE: 'Asia/Kolkata',
   // The order can be changed in the dashboard. Every key must still be used.
   DEFAULT_TIE_BREAKERS: ['total', 'kills', 'placement'],
+
+  // --- Rules, scoring and misconduct penalties ----------------------
+  // The sample six-match map rotation. The Matches tab is still the source of
+  // truth once a row exists: these only seed a new tournament and are what the
+  // rulebook falls back to.
+  DEFAULT_MAP_ROTATION: {
+    M1: 'Bermuda', M2: 'NeXTerra', M3: 'Kalahari',
+    M4: 'Solara', M5: 'Alpine', M6: 'Purgatory'
+  },
+  // Published rules version. Bumped only when an organiser publishes an
+  // approved change, and copied onto every registration that accepts them.
+  DEFAULT_RULES_VERSION: 1,
+  // One row per confirmed misconduct. Penalties are separate records, never a
+  // silent edit of a stored result, so the same deduction cannot be applied
+  // twice: the board reads the sum of ACTIVE penalties for that match and team.
+  PENALTY_SHEET_NAME: 'Penalties',
+  PENALTY_MAX_POINTS: 100,
 
   // --- WhatsApp notifications (optional) ---------------------------
   // Credentials are NOT here. They live in Script Properties, so they are
@@ -188,7 +210,10 @@ var HEADERS = [
   'Payment Verified At',
   'Payment Provider',
   // Appended last: a stable identity that survives edits to the team name.
-  'Team ID'
+  'Team ID',
+  // Appended again, never inserted: which rules version this team accepted and
+  // when. The backend refuses a registration that has not accepted them.
+  'Rules Version', 'Rules Accepted At'
 ];
 
 // Organiser workflow states. A blank status on an older row reads as PENDING.
@@ -239,7 +264,8 @@ var COL = {
   PAY_AT: 19, PAY_BY: 20,
   PAY_ORDER: 21, PAY_ID: 22, PAID_AMOUNT: 23, PAID_CURRENCY: 24,
   PAY_VERIFIED_AT: 25, PAY_PROVIDER: 26,
-  TEAM_ID: 27
+  TEAM_ID: 27,
+  RULES_VERSION: 28, RULES_ACCEPTED_AT: 29
 };
 
 // Only players 1 and 2 give a WhatsApp number.
@@ -304,6 +330,12 @@ function doGet(e) {
     if (action === 'schedule') {
       return jsonResponse_(publicSchedule_());
     }
+    // The rulebook is published data, not page copy: the website renders the
+    // same placement points, kill points, map rotation and penalty scale the
+    // scoring engine uses.
+    if (action === 'rules') {
+      return jsonResponse_(rulesDoc_());
+    }
 
     // The live entry fee and whether online payment is actually switched on.
     // The page never assumes either: it asks.
@@ -313,7 +345,7 @@ function doGet(e) {
 
     return jsonResponse_({
       ok: true,
-      service: 'QQSGP Free Fire Registration',
+      service: 'QQGPT Free Fire Registration',
       status: 'running',
       endpoints: ['?action=stats', '?action=config', '?action=schedule', '?action=results', '?action=webhook', '?action=paywebhook']
     });
@@ -641,6 +673,17 @@ function validateRegistration_(payload) {
   // The timestamp is kept so an organiser can show when consent was given.
   var consent = payload.whatsappConsent === true;
 
+  // --- Mandatory rules acceptance --------------------------------------
+  // Only a literal true counts; this is checked here, on the server, not just
+  // in the browser. WhatsApp consent stays a separate, optional choice.
+  if (payload.rulesAccepted !== true) {
+    return {
+      ok: false,
+      error: 'Please read and accept the tournament game rules and the college ' +
+        'event conduct rules before submitting.'
+    };
+  }
+
   // --- Payment choice ---------------------------------------------------
   // The website now sends the choice WITH the registration, because nothing is
   // registered until a method is picked. The field stays optional so an older
@@ -656,6 +699,9 @@ function validateRegistration_(payload) {
       members: members,
       whatsappConsent: consent,
       consentAt: consent ? new Date() : '',
+      rulesAccepted: true,
+      rulesAcceptedAt: new Date(),
+      rulesVersion: String(rulesVersion_()),
       payment: payment.value
     }
   };
@@ -871,10 +917,10 @@ function newTeamId_(sheet) {
       .replace(/=+$/, '')
       .replace(/[^A-Za-z0-9_-]/g, '')
       .slice(0, 16);
-    var id = 'QQSGP-' + token;
+    var id = 'QQGPT-' + token;
     if (!teamIdExists_(sheet, id)) return id;
   }
-  return 'QQSGP-' + String(new Date().getTime()).slice(-16);
+  return 'QQGPT-' + String(new Date().getTime()).slice(-16);
 }
 
 /**
@@ -1043,7 +1089,9 @@ function appendRegistration_(sheet, registration) {
     payment ? (payment.paidCurrency || '') : '',
     payment ? (payment.verifiedAt || '') : '',
     payment ? (payment.provider || '') : '',
-    teamId
+    teamId,
+    registration.rulesVersion || String(rulesVersion_()),
+    registration.rulesAcceptedAt || new Date()
   ];
 
   var target = sheet.getLastRow() + 1;
@@ -1645,18 +1693,21 @@ var ORG_PERMISSIONS = {
     'pay.view', 'pay.update',
     'matches.view', 'matches.manage', 'results.view', 'results.manage',
     'wa.view', 'wa.send',
+    'rules.view', 'rules.manage',
     'accounts.manage', 'sessions.manage', 'audit.view'
   ],
   ORGANIZER: [
     'records.view', 'records.update', 'records.export',
     'pay.view', 'pay.update',
     'matches.view', 'matches.manage', 'results.view', 'results.manage',
-    'wa.view', 'wa.send'
+    'wa.view', 'wa.send',
+    'rules.view', 'rules.manage'
   ]
 };
 
-/* Dashboard action -> permission. Anything not listed needs only a session,
-   which is how the read-only and self-service calls are covered. */
+/* Dashboard action -> permission. Every action the dashboard dispatcher can
+   reach is listed here, and orgAllowedTo_ denies anything that is not: a new
+   action is refused until somebody gives it a permission. */
 var ORG_ACTION_PERMISSION = {
   'list': 'records.view',
   'status': 'records.update',
@@ -1670,12 +1721,42 @@ var ORG_ACTION_PERMISSION = {
   'teams': 'matches.view',
   'tournament': 'matches.view',
   'match-save': 'matches.manage',
+  'match-count-set': 'matches.manage',
   'match-assign': 'matches.manage',
   'match-unassign': 'matches.manage',
   'match-add': 'matches.manage',
   'match-remove': 'matches.manage',
+  'room-save': 'matches.manage',
+  'room-transfer': 'matches.manage',
+  'room-auto-assign': 'matches.manage',
+  'qualifier-get': 'results.view',
+  'qualifier-save': 'results.manage',
+  'qualifier-confirm': 'results.manage',
+  'qualifier-unpublish': 'results.manage',
+  'result-history': 'results.view',
   'result-save': 'results.manage',
+  'room-result-save': 'results.manage',
+  'room-result-status': 'results.manage',
+  'result-evidence': 'results.manage',
   'result-approve': 'results.manage',
+  'session-info': 'records.view',
+  'self-change-pin': 'records.view',
+  'audit-list': 'audit.view',
+  'account-list': 'accounts.manage',
+  'account-create': 'accounts.manage',
+  'account-update': 'accounts.manage',
+  'account-reset-pin': 'accounts.manage',
+  'account-delete': 'accounts.manage',
+  'session-list': 'sessions.manage',
+  'session-revoke': 'sessions.manage',
+  'account-revoke-sessions': 'sessions.manage',
+  'result-approve': 'results.manage',
+  'rules-get': 'rules.view',
+  'rules-save': 'rules.manage',
+  'penalty-list': 'rules.view',
+  'penalty-save': 'rules.manage',
+  'penalty-void': 'rules.manage',
+  'penalty-notice': 'rules.view',
   'result-publish': 'results.manage',
   'result-unpublish': 'results.manage',
   'notif-config': 'wa.view',
@@ -2632,7 +2713,9 @@ function orgAuthorize_(payload) {
 /** Server-side permission check. The browser never decides this. */
 function orgAllowedTo_(actor, action) {
   var needed = ORG_ACTION_PERMISSION[action];
-  if (!needed) return true;
+  // Deny by default. An action without a permission entry is a bug, not an
+  // open door, so it is refused instead of being allowed to everybody.
+  if (!needed) return false;
   return orgPermissionsOf_(actor.role).indexOf(needed) !== -1;
 }
 
@@ -3095,13 +3178,13 @@ function youpiCall_(method, path, payload, extraHeaders) {
  * YouPI's own checkout page - this site never draws its QR.
  */
 function youpiCreatePayment_(token, teamName, fee, expires) {
-  var orderId = 'QQSGP-' + String(token).slice(0, 18).toUpperCase();
+  var orderId = 'QQGPT-' + String(token).slice(0, 18).toUpperCase();
   var res = youpiCall_('POST', '/api/v1/payments', {
     orderId: orderId,
     amount: Number(fee).toFixed(2),
     currency: CONFIG.PAYMENT_CURRENCY,
-    description: 'QQSGP entry fee - ' + cleanText_(teamName).slice(0, 60),
-    metadata: { token: token, team: cleanText_(teamName).slice(0, 120), purpose: 'QQSGP entry fee' }
+    description: 'QQGPT entry fee - ' + cleanText_(teamName).slice(0, 60),
+    metadata: { token: token, team: cleanText_(teamName).slice(0, 120), purpose: 'QQGPT entry fee' }
   }, {
     // YouPI returns the existing session for the same order id, but an explicit
     // idempotency key makes a retried create safe even if the order lookup
@@ -4148,6 +4231,12 @@ function recordFromRow_(rowNumber, row) {
     // Blank on rows that predate the consent column, which reads as "no".
     whatsappConsent: cleanText_(row[COL.CONSENT - 1]).toUpperCase() === 'YES',
     consentAt: isDate_(row[COL.CONSENT_AT - 1]) ? row[COL.CONSENT_AT - 1].toISOString() : '',
+    // Rows written before rules acceptance existed read as "not recorded",
+    // never as if the team had accepted a version it never saw.
+    rulesVersion: cleanText_(row[COL.RULES_VERSION - 1]),
+    rulesAcceptedAt: isDate_(row[COL.RULES_ACCEPTED_AT - 1])
+      ? row[COL.RULES_ACCEPTED_AT - 1].toISOString()
+      : '',
     payment: paymentFromRow_(row)
   };
 }
@@ -4352,6 +4441,13 @@ function adminHandle_(e) {
   var auth = orgAuthorize_(payload);
   if (!auth.ok) return auth;
 
+  /* An action nobody defined is not a permission problem, it is an unknown
+     action. It is refused before the permission check so the dashboard gets
+     the same clear answer it always has. */
+  if (!ORG_ACTION_PERMISSION[action]) {
+    return { ok: false, code: 'ACTION', error: 'Unknown dashboard action.' };
+  }
+
   // Role check, on the server, before any sheet data is read.
   if (!orgAllowedTo_(auth.actor, action)) {
     orgAudit_(auth.actor, 'permission-denied', action, '', 'refused');
@@ -4383,10 +4479,23 @@ function adminHandle_(e) {
   if (action === 'room-save') return adminRoomSave_(payload, auth.actor);
   if (action === 'match-assign') return adminMatchAssign_(payload, auth.actor);
   if (action === 'match-unassign') return adminMatchUnassign_(payload, auth.actor);
+  if (action === 'room-transfer') return adminRoomTransfer_(payload, auth.actor);
+  if (action === 'room-auto-assign') return adminRoomAutoAssign_(payload, auth.actor);
+  if (action === 'result-history') return adminResultHistory_(payload);
+  if (action === 'qualifier-get') return adminQualifierGet_();
+  if (action === 'qualifier-save') return adminQualifierSave_(payload, auth.actor);
+  if (action === 'qualifier-confirm') return adminQualifierConfirm_(payload, auth.actor);
+  if (action === 'qualifier-unpublish') return adminQualifierUnpublish_(payload, auth.actor);
   if (action === 'result-save') return adminResultSave_(payload, auth.actor);
   if (action === 'room-result-save') return adminRoomResultsSave_(payload, auth.actor);
   if (action === 'room-result-status') return adminRoomResultStatus_(payload, auth.actor);
   if (action === 'result-evidence') return adminResultEvidence_(payload, auth.actor);
+  if (action === 'rules-get') return adminRulesGet_();
+  if (action === 'rules-save') return adminRulesSave_(payload, auth.actor);
+  if (action === 'penalty-list') return adminPenaltyList_();
+  if (action === 'penalty-save') return adminPenaltySave_(payload, auth.actor);
+  if (action === 'penalty-void') return adminPenaltyVoid_(payload, auth.actor);
+  if (action === 'penalty-notice') return adminPenaltyNotice_(payload);
   if (action === 'result-approve') return adminResultApprove_(payload, auth.actor);
   if (action === 'result-publish') return adminResultPublish_(payload, auth.actor);
   if (action === 'result-unpublish') return adminResultUnpublish_(payload, auth.actor);
@@ -4406,6 +4515,297 @@ function adminHandle_(e) {
  * the dashboard, and read here so the page and the backend can never disagree
  * about what a team owes.
  */
+/* ------------------- rules, scoring and penalty admin ------------------- */
+
+function adminRulesGet_() {
+  var doc = rulesDoc_();
+  doc.gameText = rulesToText_(doc.game);
+  doc.collegeText = rulesToText_(doc.college);
+  doc.penaltyScaleText = penaltyScaleToText_(doc.penaltyScale);
+  /* Whether any result has been recorded decides whether a scoring change
+     needs an explicit confirmation. */
+  doc.resultsRecorded = readResults_().length;
+  doc.previousScoring = parseRulesBlocks_(readSettings_()['scoring_previous'], null);
+  return doc;
+}
+
+/**
+ * Saves the rulebook and the scoring configuration. Everything is validated
+ * before anything is written, so a bad placement list never leaves the rules
+ * half-saved. Publish bumps the version that new registrations accept.
+ */
+function adminRulesSave_(payload, actor) {
+  var live = readResults_().length > 0;
+  var plan = { game: null, college: null, scale: null, placement: null, kill: null, scoringChanged: false };
+
+  if (payload.gameText !== undefined) {
+    var game = rulesFromText_(payload.gameText, 'Game rule');
+    if (!game.length) {
+      return { ok: false, code: 'GAME', error: 'Add at least one game rule with one point under it.' };
+    }
+    plan.game = game;
+  }
+
+  if (payload.collegeText !== undefined) {
+    var college = rulesFromText_(payload.collegeText, 'COLLEGE EVENT CONDUCT AND DISCIPLINE');
+    if (!college.length) {
+      return { ok: false, code: 'COLLEGE', error: 'Add at least one college conduct expectation.' };
+    }
+    plan.college = college;
+  }
+
+  if (payload.penaltyScaleText !== undefined) {
+    var scale = penaltyScaleFromText_(payload.penaltyScaleText);
+    for (var s = 0; s < scale.length; s++) {
+      if (scale[s].points > CONFIG.PENALTY_MAX_POINTS) {
+        return {
+          ok: false, code: 'SCALE',
+          error: '“' + scale[s].type + '” deducts more than the ' + CONFIG.PENALTY_MAX_POINTS + ' point maximum.'
+        };
+      }
+    }
+    plan.scale = scale;
+  }
+
+  var currentPlacement = placementPoints_().slice(0);
+  var currentKill = killPoints_();
+
+  if (payload.killPoints !== undefined && payload.killPoints !== '') {
+    var kp = Number(payload.killPoints);
+    if (!isFinite(kp) || kp < 0 || kp > 10) {
+      return { ok: false, code: 'KILL', error: 'Kill points must be between 0 and 10.' };
+    }
+    kp = Math.round(kp * 100) / 100;
+    if (kp !== Math.round(currentKill * 100) / 100) {
+      plan.kill = kp;
+      plan.scoringChanged = true;
+    }
+  }
+
+  if (payload.placementPoints !== undefined && payload.placementPoints !== '') {
+    var raw = payload.placementPoints;
+    var list = raw;
+    if (typeof raw === 'string') {
+      try { list = JSON.parse(raw); } catch (ignored) {
+        list = raw.split(',').map(function (part) { return Number(cleanText_(part)); });
+      }
+    }
+    if (!list || list.length === undefined || list.length < 1 || list.length > 100) {
+      return { ok: false, code: 'POINTS', error: 'Placement points must be a list of numbers.' };
+    }
+    var clean = [];
+    for (var i = 0; i < list.length; i++) {
+      var n = Number(list[i]);
+      if (!isFinite(n) || n < 0 || n > 100) {
+        return { ok: false, code: 'POINTS', error: 'Each placement point value must be between 0 and 100.' };
+      }
+      clean.push(Math.round(n));
+    }
+    if (JSON.stringify(clean) !== JSON.stringify(currentPlacement)) {
+      plan.placement = clean;
+      plan.scoringChanged = true;
+    }
+  }
+
+  /* Changing scoring after results exist needs a deliberate confirmation and a
+     written reason. The previous values are preserved beside the new ones. */
+  if (plan.scoringChanged && live) {
+    if (payload.confirmScoring !== true) {
+      return {
+        ok: false, code: 'CONFIRM',
+        error: 'Results have already been recorded. Send the change again with the confirmation ticked.'
+      };
+    }
+    if (!cleanText_(payload.reason)) {
+      return { ok: false, code: 'REASON', error: 'Write the reason for changing scoring during a running tournament.' };
+    }
+  }
+
+  if (plan.game) saveSetting_('rules_game', JSON.stringify(plan.game), actor);
+  if (plan.college) saveSetting_('rules_college', JSON.stringify(plan.college), actor);
+  if (plan.scale) saveSetting_('penalty_scale', JSON.stringify(plan.scale), actor);
+
+  if (plan.scoringChanged) {
+    saveSetting_('scoring_previous', JSON.stringify({
+      placementPoints: currentPlacement,
+      killPoints: currentKill,
+      savedAt: new Date().toISOString(),
+      savedBy: actor ? actor.id : ''
+    }), actor);
+    if (plan.kill !== null) saveSetting_('kill_points', String(plan.kill), actor);
+    if (plan.placement !== null) saveSetting_('placement_points', JSON.stringify(plan.placement), actor);
+    orgAudit_(actor, 'scoring-change', 'scoring',
+      'placement ' + JSON.stringify(plan.placement !== null ? plan.placement : currentPlacement) +
+      ' · kill ' + (plan.kill !== null ? plan.kill : currentKill) +
+      (cleanText_(payload.reason) ? ' · ' + cleanText_(payload.reason) : ''), 'ok');
+    clearStatsCache_();
+  }
+
+  var version = rulesVersion_();
+  var published = payload.publish === true;
+  if (published) {
+    version += 1;
+    saveSetting_('rules_version', String(version), actor);
+    saveSetting_('rules_published_at', new Date().toISOString(), actor);
+  }
+
+  orgAudit_(actor, published ? 'rules-publish' : 'rules-save', 'v' + version,
+    published ? 'rulebook published' : 'rulebook saved', 'ok');
+
+  return { ok: true, version: String(version), published: published, rules: adminRulesGet_() };
+}
+
+function newPenaltyId_(sheet) {
+  var stamp = String(new Date().getTime()).slice(-10);
+  return 'PEN-' + stamp + '-' + (Math.max(sheet.getLastRow(), 0) + 1);
+}
+
+function adminPenaltyList_() {
+  var list = readPenalties_();
+  list.sort(function (a, b) {
+    if (a.timestamp === b.timestamp) return b.row - a.row;
+    return a.timestamp < b.timestamp ? 1 : -1;
+  });
+  var active = 0;
+  var deducted = 0;
+  for (var i = 0; i < list.length; i++) {
+    if (list[i].status !== 'ACTIVE') continue;
+    active++;
+    deducted += Number(list[i].points) || 0;
+  }
+  return {
+    ok: true,
+    penalties: list,
+    activeCount: active,
+    totalDeducted: Math.round(deducted * 100) / 100,
+    scale: penaltyScale_()
+  };
+}
+
+function adminPenaltySave_(payload, actor) {
+  var matchIds = tournamentMatchIds_();
+  var matchId = normaliseMatchId_(payload.matchId);
+  if (matchIds.indexOf(matchId) === -1) {
+    return { ok: false, code: 'MATCH', error: 'Choose one of the configured matches.' };
+  }
+
+  var team = tournamentTeam_(payload.teamId);
+  if (!team) {
+    return { ok: false, code: 'TEAM', error: 'Choose the registered team this penalty applies to.' };
+  }
+
+  var reason = cleanText_(payload.reason).slice(0, 300);
+  if (reason.length < 5) {
+    return { ok: false, code: 'REASON', error: 'Write the reason for the penalty (at least 5 characters).' };
+  }
+
+  var misconduct = cleanText_(payload.misconduct).slice(0, 60) || 'Misconduct';
+  var points = Number(payload.points);
+  if (!isFinite(points) || points < 0 || points > CONFIG.PENALTY_MAX_POINTS) {
+    return {
+      ok: false, code: 'POINTS',
+      error: 'Points deducted must be between 0 and ' + CONFIG.PENALTY_MAX_POINTS + '.'
+    };
+  }
+  points = Math.round(points * 100) / 100;
+
+  var warning = payload.warning === true || cleanText_(payload.warning).toUpperCase() === 'YES';
+  var note = cleanText_(payload.note).slice(0, 400);
+  var evidence = cleanText_(payload.evidence).slice(0, 300);
+  if (evidence && !/^https?:\/\//i.test(evidence)) {
+    return { ok: false, code: 'EVIDENCE', error: 'Evidence must be a link starting with http:// or https://.' };
+  }
+
+  var matches = readMatches_();
+  var stage = 'QUALIFIER';
+  for (var m = 0; m < matches.length; m++) if (matches[m].id === matchId) stage = matches[m].stage;
+
+  /* The same deduction is never recorded twice: the board would subtract it
+     twice. The organiser is pointed at the existing row instead. */
+  var existing = readPenalties_();
+  for (var p = 0; p < existing.length; p++) {
+    var row = existing[p];
+    if (row.status !== 'ACTIVE' || row.matchId !== matchId || row.teamId !== team.id) continue;
+    if (row.misconduct === misconduct && row.reason === reason && Math.abs(row.points - points) < 0.001) {
+      return {
+        ok: false, code: 'DUPLICATE',
+        error: 'That penalty is already recorded. Void the existing one instead of adding it again.'
+      };
+    }
+  }
+
+  var assignment = assignmentFor_(readMatchTeams_(), matchId, team.id);
+  var room = assignment ? assignment.room : '';
+
+  var sheet = penaltySheet_();
+  var now = new Date();
+  var id = newPenaltyId_(sheet);
+  var who = actor ? actor.id : 'organiser';
+
+  sheet.appendRow([
+    id, now, matchId, stage, team.id, team.teamName, room,
+    misconduct, reason, warning ? 'YES' : 'NO', points, note, evidence,
+    'ACTIVE', who, now, who
+  ]);
+
+  orgAudit_(actor, 'penalty-save', id,
+    matchId + ' · ' + team.teamName + ' · -' + points + ' · ' + misconduct, 'ok');
+
+  var fresh = adminPenaltyList_();
+  return { ok: true, id: id, penalty: fresh };
+}
+
+function adminPenaltyVoid_(payload, actor) {
+  var id = cleanText_(payload.id).slice(0, 40);
+  if (!id) return { ok: false, code: 'ID', error: 'Choose a recorded penalty.' };
+
+  var sheet = penaltySheet_();
+  var rows = Math.max(sheet.getLastRow() - 1, 0);
+  if (rows === 0) return { ok: false, code: 'ID', error: 'That penalty is not in the sheet.' };
+  var values = sheet.getRange(2, 1, rows, PENALTY_HEADERS.length).getValues();
+
+  for (var i = 0; i < values.length; i++) {
+    if (cleanText_(values[i][PENALTY_COL.ID - 1]) !== id) continue;
+    var status = cleanText_(values[i][PENALTY_COL.STATUS - 1]).toUpperCase();
+    if (status === 'VOID') {
+      return { ok: false, code: 'VOID', error: 'That penalty is already void.' };
+    }
+    var who = actor ? actor.id : 'organiser';
+    sheet.getRange(i + 2, PENALTY_COL.STATUS).setValue('VOID');
+    sheet.getRange(i + 2, PENALTY_COL.UPDATED).setValue(new Date());
+    sheet.getRange(i + 2, PENALTY_COL.UPDATED_BY).setValue(who);
+    orgAudit_(actor, 'penalty-void', id, cleanText_(payload.reason) || 'voided', 'ok');
+    return { ok: true, penalty: adminPenaltyList_() };
+  }
+
+  return { ok: false, code: 'ID', error: 'That penalty is not in the sheet.' };
+}
+
+/** Ready-to-send notice for the affected team leader. Nothing is sent here. */
+function adminPenaltyNotice_(payload) {
+  var id = cleanText_(payload.id).slice(0, 40);
+  var list = readPenalties_();
+  var hit = null;
+  for (var i = 0; i < list.length; i++) if (list[i].id === id) hit = list[i];
+  if (!hit) return { ok: false, code: 'ID', error: 'That penalty is not in the sheet.' };
+
+  var lines = [
+    'Tournament penalty notice',
+    '',
+    'Team: ' + hit.teamName,
+    'Match: ' + hit.matchId + ' · ' + hit.stage,
+    'Misconduct: ' + hit.misconduct,
+    'Reason: ' + hit.reason,
+    'Points deducted: -' + hit.points
+  ];
+  if (hit.warning) lines.push('A warning was also issued to the team.');
+  lines.push('');
+  lines.push('If you believe this is wrong, contact the organisers on this number within the published dispute window.');
+  lines.push('— Tournament organisers');
+
+  return { ok: true, message: lines.join('\n'), team: hit.teamName, matchId: hit.matchId };
+}
+
 function adminSettingsGet_() {
   var manual = manualPaymentMode_();
   var points = placementPoints_();
@@ -4444,12 +4844,17 @@ function adminSettingsSet_(payload, actor) {
     }
     saveSetting_( 'max_teams', String(max), actor);
   }
+  var scoringChanged = false;
+  var newKill = null;
+  var newPlacement = null;
+
   if (payload.killPoints !== undefined && payload.killPoints !== '') {
     var kp = Number(payload.killPoints);
     if (!isFinite(kp) || kp < 0 || kp > 10) {
       return { ok: false, code: 'KILL', error: 'Kill points must be between 0 and 10.' };
     }
-    saveSetting_('kill_points', String(kp), actor);
+    kp = Math.round(kp * 100) / 100;
+    if (kp !== Math.round(killPoints_() * 100) / 100) { newKill = kp; scoringChanged = true; }
   }
   if (payload.placementPoints !== undefined && payload.placementPoints !== '') {
     var raw = payload.placementPoints;
@@ -4470,7 +4875,41 @@ function adminSettingsSet_(payload, actor) {
       }
       clean.push(Math.round(n));
     }
-    saveSetting_('placement_points', JSON.stringify(clean), actor);
+    if (JSON.stringify(clean) !== JSON.stringify(placementPoints_())) {
+      newPlacement = clean;
+      scoringChanged = true;
+    }
+  }
+
+  /* This is the second path that can change scoring, so it honours the same
+     guard as the rulebook panel: once results exist a change needs an explicit
+     confirmation and a written reason, and the old values are archived. */
+  if (scoringChanged && readResults_().length > 0) {
+    if (payload.confirmScoring !== true) {
+      return {
+        ok: false, code: 'CONFIRM',
+        error: 'Results have already been recorded. Send the change again with the confirmation ticked.'
+      };
+    }
+    if (!cleanText_(payload.reason)) {
+      return { ok: false, code: 'REASON', error: 'Write the reason for changing scoring during a running tournament.' };
+    }
+  }
+
+  if (scoringChanged) {
+    saveSetting_('scoring_previous', JSON.stringify({
+      placementPoints: placementPoints_(),
+      killPoints: killPoints_(),
+      savedAt: new Date().toISOString(),
+      savedBy: actor ? actor.id : ''
+    }), actor);
+    if (newKill !== null) saveSetting_('kill_points', String(newKill), actor);
+    if (newPlacement !== null) saveSetting_('placement_points', JSON.stringify(newPlacement), actor);
+    orgAudit_(actor, 'scoring-change', 'scoring',
+      'placement ' + JSON.stringify(newPlacement !== null ? newPlacement : placementPoints_()) +
+      ' · kill ' + (newKill !== null ? newKill : killPoints_()) +
+      ' · via tournament settings' +
+      (cleanText_(payload.reason) ? ' · ' + cleanText_(payload.reason) : ''), 'ok');
   }
   if (payload.tieBreakers !== undefined && payload.tieBreakers !== '') {
     var tie = parseTieBreakers_(payload.tieBreakers);
@@ -4486,7 +4925,7 @@ function adminSettingsSet_(payload, actor) {
   return {
     ok: true, fee: result.fee, maxTeams: maxTeams_(),
     placementPoints: placementPoints_(), killPoints: killPoints_(), tieBreakers: tieBreakers_(),
-    currency: CONFIG.PAYMENT_CURRENCY
+    scoringChanged: scoringChanged, currency: CONFIG.PAYMENT_CURRENCY
   };
 }
 
@@ -5476,33 +5915,33 @@ function waText_(type, record, message) {
 
   if (type === 'APPROVED') {
     return 'Hello ' + name + ', congratulations! Your team ' + team +
-      ' has been approved for the QQSGP Free Fire Championship.' + idLine +
+      ' has been approved for the QQGPT Free Fire Championship.' + idLine +
       ' Watch for match schedules and reporting instructions. ' +
-      '- QQSGP Tournament Organizers';
+      '- QQGPT Tournament Organizers';
   }
   if (type === 'REJECTED') {
     return 'Hello ' + name + ', the registration status of your team ' + team +
-      ' for the QQSGP Free Fire Championship has been updated.' + idLine +
+      ' for the QQGPT Free Fire Championship has been updated.' + idLine +
       ' Please contact the tournament organizers if you need clarification. ' +
-      '- QQSGP Tournament Organizers';
+      '- QQGPT Tournament Organizers';
   }
   if (type === 'WAITLISTED') {
     return 'Hello ' + name + ', your team ' + team +
-      ' has been placed on the waiting list for the QQSGP Free Fire Championship.' + idLine +
+      ' has been placed on the waiting list for the QQGPT Free Fire Championship.' + idLine +
       ' We will notify you if your registration status changes. ' +
-      '- QQSGP Tournament Organizers';
+      '- QQGPT Tournament Organizers';
   }
   if (type === 'ANNOUNCEMENT' || type === 'PAYMENT_RECEIVED' ||
       type === 'MATCH_SCHEDULED' || type === 'MATCH_RESCHEDULED' ||
       type === 'MATCH_REMINDER' || type === 'ROOM_DETAILS' ||
       type === 'RESULTS_PUBLISHED') {
-    return 'Hello ' + name + ', QQSGP update for ' + team + ': ' + message + ' ' +
-      '- QQSGP Tournament Organizers';
+    return 'Hello ' + name + ', QQGPT update for ' + team + ': ' + message + ' ' +
+      '- QQGPT Tournament Organizers';
   }
   return 'Hello ' + name + ', your team ' + team +
-    ' is registered for the QQSGP Free Fire Championship.' + idLine +
+    ' is registered for the QQGPT Free Fire Championship.' + idLine +
     ' We will message you once the organizers review it. ' +
-    '- QQSGP Tournament Organizers';
+    '- QQGPT Tournament Organizers';
 }
 
 /* ------------------------------ config ------------------------------ */
@@ -6354,7 +6793,7 @@ function sendTestWhatsApp() {
     return false;
   }
 
-  var body = 'QQSGP test message: WhatsApp notifications are connected. ' +
+  var body = 'QQGPT test message: WhatsApp notifications are connected. ' +
     'If you can read this, the credentials work.';
 
   var result = deliverWhatsApp_(cfg, number, 'TEST', waTemplateName_('REGISTRATION_RECEIVED'),
@@ -6422,15 +6861,21 @@ var RESULT_COL = {
 };
 
 /* One row per match and room. Room A's credentials are mirrored onto the
-   Matches tab in the legacy columns so older readers keep working. */
+   Matches tab in the legacy columns so older readers keep working. The last
+   four columns are room-scoped match details: one room's map, start time and
+   status can differ from the other room's. A blank value means "inherit the
+   Matches row", which is exactly how every row written before they existed
+   behaves. */
 var ROOM_HEADERS = [
   'Match ID', 'Room', 'Room ID', 'Room Password', 'Release At',
-  'Notes', 'Updated At', 'Updated By'
+  'Notes', 'Updated At', 'Updated By',
+  'Map', 'Scheduled At', 'Status', 'Published At'
 ];
 
 var ROOM_COL = {
   MATCH: 1, ROOM: 2, ROOM_ID: 3, ROOM_PASSWORD: 4, RELEASE: 5,
-  NOTES: 6, UPDATED: 7, UPDATED_BY: 8
+  NOTES: 6, UPDATED: 7, UPDATED_BY: 8,
+  MAP: 9, SCHEDULED: 10, STATUS: 11, PUBLISHED: 12
 };
 
 /* The referee photo for one room's result submission. The file lives in Drive;
@@ -6504,23 +6949,106 @@ function matchCountForStage_(stage) {
   return counts[key] ? counts[key] : configuredMatchCount_();
 }
 
-/** The room codes of every match, from the single list in CONFIG. */
-function matchRoomCodes_() {
-  var base = CONFIG.MATCH_ROOMS || ['A', 'B'];
+/** Every room letter the tournament can ever use: A..MAX_ROOMS. */
+function allRoomCodes_() {
+  var max = Number(CONFIG.MAX_ROOMS) || 8;
+  if (max < 1) max = 1;
+  if (max > 26) max = 26;
   var out = [];
-  var seen = {};
-  for (var i = 0; i < base.length; i++) {
-    var code = cleanText_(base[i]).toUpperCase().replace(/^ROOM\s+/, '').slice(0, 1);
-    if (!/^[A-D]$/.test(code) || seen[code]) continue;
-    seen[code] = true;
-    out.push(code);
+  for (var i = 0; i < max; i++) out.push(String.fromCharCode(65 + i));
+  return out;
+}
+
+/** Approved teams are the only teams that can hold a seat. */
+function approvedTeamCount_() {
+  var sheet = adminSheet_();
+  ensureHeaders_(sheet);
+  var rows = countTeams_(sheet);
+  if (rows === 0) return 0;
+  var values = sheet.getRange(2, COL.STATUS, rows, 1).getValues();
+  var out = 0;
+  for (var i = 0; i < values.length; i++) {
+    if (normaliseStatus_(values[i][0]) === 'APPROVED') out++;
   }
-  return out.length ? out : ['A'];
+  return out;
+}
+
+/**
+ * Room letters that already hold something: an active seat, a credential, a
+ * room-scoped match detail or a result. Read straight from the tabs, never
+ * through the readers, so seeding rooms cannot recurse into itself.
+ */
+function roomsInUseRaw_() {
+  var out = {};
+  var book = openBook_();
+  if (!book) return out;
+
+  var seats = book.getSheetByName(CONFIG.MATCH_TEAM_SHEET_NAME);
+  if (seats && seats.getLastRow() > 1) {
+    var seatRows = seats.getLastRow() - 1;
+    var seatCols = Math.max(seats.getLastColumn(), MATCH_TEAM_COL.ROOM);
+    var seatValues = seats.getRange(2, 1, seatRows, seatCols).getValues();
+    for (var i = 0; i < seatValues.length; i++) {
+      var state = cleanText_(seatValues[i][MATCH_TEAM_COL.STATE - 1]).toUpperCase();
+      var seatCode = cleanText_(seatValues[i][MATCH_TEAM_COL.ROOM - 1]).toUpperCase().slice(0, 1);
+      if (state === 'ACTIVE' && seatCode) out[seatCode] = true;
+    }
+  }
+
+  var rooms = book.getSheetByName(CONFIG.ROOM_SHEET_NAME);
+  if (rooms && rooms.getLastRow() > 1) {
+    var roomRows = rooms.getLastRow() - 1;
+    var roomCols = rooms.getLastColumn();
+    var roomValues = rooms.getRange(2, 1, roomRows, roomCols).getValues();
+    for (var r = 0; r < roomValues.length; r++) {
+      var roomCode = cleanText_(roomValues[r][ROOM_COL.ROOM - 1]).toUpperCase().slice(0, 1);
+      if (!roomCode) continue;
+      /* A seeded row with nothing in it is not a reason to keep a room. */
+      for (var c = ROOM_COL.ROOM_ID; c <= roomCols; c++) {
+        if (c === ROOM_COL.UPDATED || c === ROOM_COL.UPDATED_BY) continue;
+        if (cleanText_(roomValues[r][c - 1])) { out[roomCode] = true; break; }
+      }
+    }
+  }
+
+  var results = book.getSheetByName(CONFIG.RESULT_SHEET_NAME);
+  if (results && results.getLastRow() > 1) {
+    var resultCols = Math.max(results.getLastColumn(), RESULT_COL.ROOM);
+    var resultValues = results.getRange(2, 1, results.getLastRow() - 1, resultCols).getValues();
+    for (var d = 0; d < resultValues.length; d++) {
+      var resultCode = cleanText_(resultValues[d][RESULT_COL.ROOM - 1]).toUpperCase().slice(0, 1);
+      if (resultCode) out[resultCode] = true;
+    }
+  }
+  return out;
+}
+
+/**
+ * The rooms this tournament actually needs right now: one room per 12 approved
+ * teams (at least one), plus any room that already holds data, so withdrawing
+ * a team can never hide a room that still has history in it.
+ */
+/** How many rooms a field of `teamCount` approved teams needs (12 per room). */
+function roomsNeededFor_(teamCount) {
+  var count = Number(teamCount) || 0;
+  var needed = Math.ceil(Math.max(count, 1) / MATCH_ROOM_SIZE);
+  return Math.max(1, Math.min(allRoomCodes_().length, needed));
+}
+
+function matchRoomCodes_() {
+  var codes = allRoomCodes_();
+  var needed = roomsNeededFor_(approvedTeamCount_());
+  var used = roomsInUseRaw_();
+  var out = [];
+  for (var i = 0; i < codes.length; i++) {
+    if (i < needed || used[codes[i]]) out.push(codes[i]);
+  }
+  return out.length ? out : [codes[0]];
 }
 
 function normaliseRoomCode_(value) {
   var code = cleanText_(value).toUpperCase().replace(/^ROOM\s+/, '').slice(0, 1);
-  return matchRoomCodes_().indexOf(code) === -1 ? '' : code;
+  return allRoomCodes_().indexOf(code) === -1 ? '' : code;
 }
 
 function roomLabel_(code) {
@@ -6690,11 +7218,592 @@ function resultSheet_() {
 }
 
 function roomSheet_() {
-  return tournamentSheet_(CONFIG.ROOM_SHEET_NAME, ROOM_HEADERS, [70, 60, 120, 130, 165, 220, 155, 120]);
+  return tournamentSheet_(CONFIG.ROOM_SHEET_NAME, ROOM_HEADERS,
+    [70, 60, 120, 130, 165, 220, 155, 120, 120, 165, 110, 155]);
 }
 
 function evidenceSheet_() {
   return tournamentSheet_(CONFIG.EVIDENCE_SHEET_NAME, EVIDENCE_HEADERS, [70, 60, 120, 260, 180, 110, 80, 155, 120, 120]);
+}
+
+/* ================================================================
+   RULES, SCORING AND MISCONDUCT PENALTIES
+   ================================================================
+
+   The public rulebook, the dashboard and the scoring engine all read the same
+   values from here. Nothing about placement points, kill points, the map
+   rotation or the penalty scale is hard-coded a second time in the website. */
+
+/** The published rules version. A registration stores the number it accepted. */
+function rulesVersion_() {
+  var raw = Number(readSettings_()['rules_version']);
+  if (isFinite(raw) && raw > 0) return Math.round(raw);
+  return Number(CONFIG.DEFAULT_RULES_VERSION) || 1;
+}
+
+var DEFAULT_GAME_RULES = [
+  {
+    title: 'Rule 1 — Registered player names',
+    items: [
+      'Every player must enter their correct name during team registration.',
+      'Only the players registered for that team are allowed to join the tournament room.',
+      'The same registered players must participate in the match.',
+      'A player cannot be replaced or changed independently by the team.',
+      'If a team needs to change a registered player, its team leader must contact the tournament organiser and get approval before the match.',
+      'An unapproved player substitution may result in the team being prevented from participating.'
+    ]
+  },
+  {
+    title: 'Rule 2 — Internet connection',
+    items: [
+      'Every participant must arrange their own stable Wi-Fi or mobile data connection.',
+      'Players are responsible for ensuring that their internet connection and device are ready before the match.',
+      'Participants should join on time and avoid unnecessary interruptions.'
+    ]
+  },
+  {
+    title: 'Rule 3 — Respectful behaviour',
+    items: [
+      'Bad words, abusive language, harassment, threats and disrespectful behaviour are not allowed.',
+      'Participants must respect other teams, players, referees, organisers and college representatives.',
+      'Unsporting behaviour by any team member may result in a penalty against the entire team.',
+      'Repeated or serious misconduct may result in stronger disciplinary action according to the published tournament penalty rules and college approval.'
+    ]
+  },
+  {
+    title: 'Rule 4 — Fair play',
+    items: [
+      'Every team must participate fairly.',
+      'Cheating, hacking, unauthorised tools or deliberate exploitation of game bugs are prohibited.',
+      "Players must follow the tournament organiser's match instructions.",
+      "Teams must not interfere with another team's participation."
+    ]
+  }
+];
+
+/* Proposed conduct expectations, not a claim to be the college's complete
+   official regulations. The organiser can edit every line in the dashboard. */
+var DEFAULT_COLLEGE_RULES = [
+  {
+    title: 'COLLEGE EVENT CONDUCT AND DISCIPLINE',
+    items: [
+      'Every participant must respect college faculty, staff, organisers, referees and fellow students.',
+      'No fighting, threatening, abusing or harassing anyone during the tournament.',
+      'Participants must maintain discipline inside the college campus.',
+      'Do not damage college property, furniture, equipment or facilities.',
+      'Keep the campus and tournament venue clean.',
+      'Do not disturb classes, laboratories, examinations or other college activities.',
+      'Follow the instructions of authorised college representatives and tournament organisers.',
+      'Participants must follow the approved venue, reporting time and event schedule.',
+      'Do not enter restricted college areas without permission.',
+      'Any serious misconduct may be reported to the authorised college representative and handled according to applicable college rules.'
+    ]
+  }
+];
+
+/* "### Heading" starts a rule, "- point" adds an item, a bare line is an item
+   of the current rule. Plain enough that an organiser can edit it in a textarea
+   without breaking anything. */
+function rulesFromText_(text, fallbackTitle) {
+  var lines = String(text === undefined || text === null ? '' : text).split(/\r?\n/);
+  var out = [];
+  var current = null;
+  for (var i = 0; i < lines.length; i++) {
+    var line = cleanText_(lines[i]).replace(/\s+/g, ' ');
+    if (!line) continue;
+    var heading = line.match(/^#{1,6}\s+(.*)$/);
+    if (heading) {
+      current = { title: cleanText_(heading[1]).slice(0, 140), items: [] };
+      out.push(current);
+      continue;
+    }
+    var item = line.replace(/^[-*\u2022]\s+/, '');
+    if (!current) {
+      current = { title: cleanText_(fallbackTitle).slice(0, 140), items: [] };
+      out.push(current);
+    }
+    current.items.push(item.slice(0, 400));
+  }
+  /* A heading with nothing under it is not a rule. */
+  return out.filter(function (block) { return block.items.length > 0; });
+}
+
+function rulesToText_(blocks) {
+  var list = blocks;
+  if (!list || list.length === undefined) list = [];
+  var lines = [];
+  for (var i = 0; i < list.length; i++) {
+    if (list[i].title) lines.push('### ' + list[i].title);
+    var items = list[i].items || [];
+    for (var j = 0; j < items.length; j++) lines.push('- ' + items[j]);
+    lines.push('');
+  }
+  return lines.join('\n').replace(/\n+$/, '');
+}
+
+function parseRulesBlocks_(raw, fallback) {
+  if (!raw) return fallback;
+  try {
+    var parsed = JSON.parse(raw);
+    if (parsed && parsed.length) return parsed;
+  } catch (ignored) {}
+  return fallback;
+}
+
+/** The penalty scale is organiser-configured lines: TYPE | points | warning. */
+function penaltyScaleFromText_(text) {
+  var lines = String(text === undefined || text === null ? '' : text).split(/\r?\n/);
+  var out = [];
+  for (var i = 0; i < lines.length; i++) {
+    var line = cleanText_(lines[i]);
+    if (!line || /^#/.test(line)) continue;
+    var parts = line.split('|');
+    var type = cleanText_(parts[0]).slice(0, 60);
+    if (!type) continue;
+    var points = Number(cleanText_(parts[1]));
+    if (!isFinite(points) || points < 0) points = 0;
+    var warning = parts.length > 2 ? cleanText_(parts[2]).toUpperCase() : '';
+    out.push({
+      type: type,
+      points: Math.round(points * 100) / 100,
+      warning: /^(YES|Y|TRUE|WARN)$/.test(warning) ? 'YES' : 'NO'
+    });
+  }
+  return out;
+}
+
+function penaltyScaleToText_(scale) {
+  var list = scale || [];
+  return list.map(function (row) {
+    return row.type + ' | ' + row.points + ' | ' + row.warning;
+  }).join('\n');
+}
+
+function penaltyScale_() {
+  return parseRulesBlocks_(readSettings_()['penalty_scale'], []);
+}
+
+/** The public rulebook: one payload the website renders instead of guessing. */
+function rulesDoc_() {
+  var settings = readSettings_();
+  var matches = readMatches_();
+  /* Only the matches the organiser has configured are listed: three matches
+     means M1, M2 and M3, and M7 can never appear. */
+  var visible = {};
+  var stageIndex = {};
+  var configured = configuredMatchCount_();
+  for (var s = 0; s < matches.length; s++) {
+    var used = stageIndex[matches[s].stage] || 0;
+    stageIndex[matches[s].stage] = used + 1;
+    if (used >= matchCountForStage_(matches[s].stage)) continue;
+    visible[matches[s].id] = true;
+  }
+  var maps = [];
+  for (var i = 0; i < matches.length; i++) {
+    if (!visible[matches[i].id]) continue;
+    if (Number(matches[i].id.slice(1)) > configured) continue;
+    maps.push({
+      id: matches[i].id,
+      map: matches[i].map || CONFIG.DEFAULT_MAP_ROTATION[matches[i].id] || 'To be announced'
+    });
+  }
+  return {
+    ok: true,
+    version: String(rulesVersion_()),
+    publishedAt: cleanText_(settings['rules_published_at']),
+    game: parseRulesBlocks_(settings['rules_game'], DEFAULT_GAME_RULES),
+    college: parseRulesBlocks_(settings['rules_college'], DEFAULT_COLLEGE_RULES),
+    scoring: {
+      placementPoints: placementPoints_(),
+      killPoints: killPoints_(),
+      /* The public formula, printed from the same two numbers the engine
+         uses: placement + kills x killPoints - penalty. */
+      formula: 'Total Match Points = Placement Points + Kill Points − Penalty Points'
+    },
+    maps: maps,
+    penaltyScale: penaltyScale_(),
+    penaltyNote: 'Penalty amounts are set by the organiser and published before the tournament starts. ' +
+      'A confirmed misconduct deducts points from that match only, once.'
+  };
+}
+
+/* ---------------------------- penalties ---------------------------- */
+
+var PENALTY_HEADERS = [
+  'Penalty ID', 'Timestamp', 'Match ID', 'Stage', 'Team ID', 'Team Name',
+  'Room', 'Misconduct', 'Reason', 'Warning', 'Points Deducted', 'Note',
+  'Evidence', 'Status', 'Created By', 'Updated At', 'Updated By'
+];
+
+var PENALTY_COL = {
+  ID: 1, TIME: 2, MATCH: 3, STAGE: 4, TEAM_ID: 5, TEAM_NAME: 6, ROOM: 7,
+  MISCONDUCT: 8, REASON: 9, WARNING: 10, POINTS: 11, NOTE: 12,
+  EVIDENCE: 13, STATUS: 14, CREATED_BY: 15, UPDATED: 16, UPDATED_BY: 17
+};
+
+var PENALTY_STATUSES = ['ACTIVE', 'VOID'];
+
+function penaltySheet_() {
+  return tournamentSheet_(CONFIG.PENALTY_SHEET_NAME, PENALTY_HEADERS,
+    [130, 155, 70, 120, 90, 170, 70, 150, 260, 80, 100, 240, 180, 80, 120, 155, 120]);
+}
+
+function penaltyFromRow_(rowNumber, row) {
+  return {
+    row: rowNumber,
+    id: cleanText_(row[PENALTY_COL.ID - 1]),
+    timestamp: tournamentIso_(row[PENALTY_COL.TIME - 1]),
+    timestampLabel: isDate_(row[PENALTY_COL.TIME - 1])
+      ? Utilities.formatDate(row[PENALTY_COL.TIME - 1], Session.getScriptTimeZone(), 'dd MMM yyyy, hh:mm a')
+      : cleanText_(row[PENALTY_COL.TIME - 1]),
+    matchId: normaliseMatchId_(row[PENALTY_COL.MATCH - 1]),
+    stage: normaliseMatchStage_(row[PENALTY_COL.STAGE - 1]),
+    teamId: cleanText_(row[PENALTY_COL.TEAM_ID - 1]),
+    teamName: cleanText_(row[PENALTY_COL.TEAM_NAME - 1]),
+    room: cleanText_(row[PENALTY_COL.ROOM - 1]).toUpperCase().slice(0, 1),
+    misconduct: cleanText_(row[PENALTY_COL.MISCONDUCT - 1]),
+    reason: cleanText_(row[PENALTY_COL.REASON - 1]),
+    warning: cleanText_(row[PENALTY_COL.WARNING - 1]).toUpperCase() === 'YES',
+    points: Number(row[PENALTY_COL.POINTS - 1]) || 0,
+    note: cleanText_(row[PENALTY_COL.NOTE - 1]),
+    evidence: cleanText_(row[PENALTY_COL.EVIDENCE - 1]),
+    status: cleanText_(row[PENALTY_COL.STATUS - 1]).toUpperCase() === 'VOID' ? 'VOID' : 'ACTIVE',
+    createdBy: cleanText_(row[PENALTY_COL.CREATED_BY - 1]),
+    updatedAt: tournamentIso_(row[PENALTY_COL.UPDATED - 1]),
+    updatedBy: cleanText_(row[PENALTY_COL.UPDATED_BY - 1])
+  };
+}
+
+function readPenalties_() {
+  var sheet = penaltySheet_();
+  var rows = Math.max(sheet.getLastRow() - 1, 0);
+  if (rows === 0) return [];
+  var values = sheet.getRange(2, 1, rows, PENALTY_HEADERS.length).getValues();
+  var out = [];
+  for (var i = 0; i < values.length; i++) {
+    var record = penaltyFromRow_(i + 2, values[i]);
+    if (record.id || record.teamId) out.push(record);
+  }
+  return out;
+}
+
+/**
+ * ACTIVE penalties summed once per match and team. This is the only place a
+ * deduction enters a score, so a penalty can never be taken off twice: the
+ * stored result keeps its gross points and the board subtracts this total.
+ */
+function activePenaltyTotals_() {
+  var list = readPenalties_();
+  var totals = {};
+  for (var i = 0; i < list.length; i++) {
+    var p = list[i];
+    if (p.status !== 'ACTIVE' || !p.matchId) continue;
+    var key = p.matchId + '|' + (p.teamId || ('name:' + cleanText_(p.teamName).toLowerCase()));
+    if (!totals[key]) totals[key] = { points: 0, ids: [], reasons: [] };
+    totals[key].points = Math.round((totals[key].points + (Number(p.points) || 0)) * 100) / 100;
+    totals[key].ids.push(p.id);
+    if (p.reason) totals[key].reasons.push(p.reason);
+  }
+  return totals;
+}
+
+function penaltyFor_(totals, matchId, teamId, teamName) {
+  var byId = totals[matchId + '|' + cleanText_(teamId)];
+  if (byId) return byId;
+  return totals[matchId + '|name:' + cleanText_(teamName).toLowerCase()] || null;
+}
+
+/** Re-scores rows in place: gross points minus that match's ACTIVE penalties. */
+function applyPenalties_(rows) {
+  var totals = activePenaltyTotals_();
+  for (var i = 0; i < rows.length; i++) {
+    var hit = penaltyFor_(totals, rows[i].matchId, rows[i].teamId, rows[i].teamName);
+    rows[i].penaltyPoints = hit ? hit.points : 0;
+    rows[i].penaltyIds = hit ? hit.ids : [];
+    rows[i].penaltyReasons = hit ? hit.reasons : [];
+    var gross = (Number(rows[i].placementPoints) || 0) + (Number(rows[i].killPoints) || 0);
+    rows[i].total = Math.round((gross - rows[i].penaltyPoints) * 100) / 100;
+  }
+  return rows;
+}
+
+/* ------------------------- result history ------------------------- */
+
+var RESULT_HISTORY_HEADERS = [
+  'History ID', 'Changed At', 'Match ID', 'Room', 'Team ID', 'Team Name',
+  'Old Placement', 'Old Kills', 'Old Placement Points', 'Old Kill Points',
+  'Old Total', 'Old Status',
+  'New Placement', 'New Kills', 'New Placement Points', 'New Kill Points',
+  'New Total', 'New Status', 'Reason', 'Changed By'
+];
+
+var RESULT_HISTORY_COL = {
+  ID: 1, AT: 2, MATCH: 3, ROOM: 4, TEAM_ID: 5, TEAM_NAME: 6,
+  OLD_PLACEMENT: 7, OLD_KILLS: 8, OLD_PLACEMENT_POINTS: 9, OLD_KILL_POINTS: 10,
+  OLD_TOTAL: 11, OLD_STATUS: 12,
+  NEW_PLACEMENT: 13, NEW_KILLS: 14, NEW_PLACEMENT_POINTS: 15, NEW_KILL_POINTS: 16,
+  NEW_TOTAL: 17, NEW_STATUS: 18, REASON: 19, BY: 20
+};
+
+function resultHistorySheet_() {
+  return tournamentSheet_(CONFIG.RESULT_HISTORY_SHEET_NAME, RESULT_HISTORY_HEADERS,
+    [130, 155, 70, 60, 150, 170, 90, 70, 110, 100, 80, 90, 90, 70, 110, 100, 80, 90, 240, 120]);
+}
+
+/** Appends one before/after entry. Written before the result row is replaced. */
+function writeResultHistory_(entry, actor) {
+  var sheet = resultHistorySheet_();
+  var now = new Date();
+  var id = 'RH-' + String(now.getTime()).slice(-10) + '-' + (Math.max(sheet.getLastRow(), 0));
+  sheet.appendRow([
+    id, now, entry.matchId, entry.room, entry.teamId, entry.teamName,
+    entry.oldPlacement, entry.oldKills, entry.oldPlacementPoints, entry.oldKillPoints,
+    entry.oldTotal, entry.oldStatus,
+    entry.newPlacement, entry.newKills, entry.newPlacementPoints, entry.newKillPoints,
+    entry.newTotal, entry.newStatus, entry.reason || '', actor ? actor.id : 'organiser'
+  ]);
+  return id;
+}
+
+function readResultHistory_(payload) {
+  var sheet = resultHistorySheet_();
+  var rows = Math.max(sheet.getLastRow() - 1, 0);
+  if (!rows) return [];
+  var values = sheet.getRange(2, 1, rows, RESULT_HISTORY_HEADERS.length).getValues();
+  var matchId = normaliseMatchId_(payload && payload.matchId);
+  var out = [];
+  for (var i = 0; i < values.length; i++) {
+    var row = values[i];
+    var rowMatch = normaliseMatchId_(row[RESULT_HISTORY_COL.MATCH - 1]);
+    if (matchId && rowMatch !== matchId) continue;
+    out.push({
+      id: cleanText_(row[RESULT_HISTORY_COL.ID - 1]),
+      changedAt: tournamentIso_(row[RESULT_HISTORY_COL.AT - 1]),
+      matchId: rowMatch,
+      room: cleanText_(row[RESULT_HISTORY_COL.ROOM - 1]).toUpperCase().slice(0, 1),
+      teamId: cleanText_(row[RESULT_HISTORY_COL.TEAM_ID - 1]),
+      teamName: cleanText_(row[RESULT_HISTORY_COL.TEAM_NAME - 1]),
+      oldPlacement: Number(row[RESULT_HISTORY_COL.OLD_PLACEMENT - 1]) || 0,
+      oldKills: Number(row[RESULT_HISTORY_COL.OLD_KILLS - 1]) || 0,
+      oldTotal: Number(row[RESULT_HISTORY_COL.OLD_TOTAL - 1]) || 0,
+      oldStatus: cleanText_(row[RESULT_HISTORY_COL.OLD_STATUS - 1]),
+      newPlacement: Number(row[RESULT_HISTORY_COL.NEW_PLACEMENT - 1]) || 0,
+      newKills: Number(row[RESULT_HISTORY_COL.NEW_KILLS - 1]) || 0,
+      newTotal: Number(row[RESULT_HISTORY_COL.NEW_TOTAL - 1]) || 0,
+      newStatus: cleanText_(row[RESULT_HISTORY_COL.NEW_STATUS - 1]),
+      reason: cleanText_(row[RESULT_HISTORY_COL.REASON - 1]),
+      changedBy: cleanText_(row[RESULT_HISTORY_COL.BY - 1])
+    });
+  }
+  out.sort(function (a, b) { return String(b.changedAt).localeCompare(String(a.changedAt)); });
+  var limit = Number(payload && payload.limit);
+  if (isFinite(limit) && limit > 0) out = out.slice(0, Math.round(limit));
+  return out;
+}
+
+function adminResultHistory_(payload) {
+  return { ok: true, entries: readResultHistory_(payload || {}) };
+}
+
+/* --------------------- manual qualification ----------------------- */
+
+function qualifierState_() {
+  var state = {
+    limit: 0, selected: [], confirmed: false,
+    confirmedAt: '', confirmedBy: '', updatedAt: ''
+  };
+  try {
+    var parsed = JSON.parse(readSettings_()['qualifiers'] || 'null');
+    if (parsed && typeof parsed === 'object') {
+      var limit = Number(parsed.limit);
+      if (isFinite(limit) && limit >= 0 && limit <= 500) state.limit = Math.round(limit);
+      state.confirmed = parsed.confirmed === true;
+      state.confirmedAt = cleanText_(parsed.confirmedAt);
+      state.confirmedBy = cleanText_(parsed.confirmedBy);
+      state.updatedAt = cleanText_(parsed.updatedAt);
+      var selected = parsed.selected || [];
+      for (var i = 0; i < selected.length; i++) {
+        var teamId = cleanText_(selected[i].teamId);
+        if (!teamId) continue;
+        state.selected.push({
+          teamId: teamId,
+          teamName: cleanText_(selected[i].teamName),
+          note: cleanText_(selected[i].note).slice(0, 300),
+          by: cleanText_(selected[i].by),
+          at: cleanText_(selected[i].at)
+        });
+      }
+    }
+  } catch (ignored) {}
+  return state;
+}
+
+/** The qualifier list with each team's room, slot and official points. */
+function qualifierPayload_(publishedOnly) {
+  var state = qualifierState_();
+  var assignments = readMatchTeams_();
+  var results = readResults_();
+  var board = leaderboard_(results, publishedOnly === true, null, assignments);
+  var byId = {};
+  for (var b = 0; b < board.length; b++) byId[board[b].teamId] = board[b];
+  var teams = [];
+  for (var i = 0; i < state.selected.length; i++) {
+    var pick = state.selected[i];
+    var row = byId[pick.teamId] || null;
+    teams.push({
+      teamId: pick.teamId,
+      teamName: pick.teamName || (row ? row.teamName : ''),
+      room: row ? row.room : '',
+      slot: row ? row.slot : '',
+      total: row ? row.total : 0,
+      note: pick.note,
+      by: pick.by,
+      at: pick.at
+    });
+  }
+  return {
+    published: state.confirmed,
+    confirmed: state.confirmed,
+    limit: state.limit,
+    confirmedAt: state.confirmedAt,
+    confirmedBy: state.confirmedBy,
+    updatedAt: state.updatedAt,
+    selected: teams,
+    count: teams.length
+  };
+}
+
+function adminQualifierGet_() {
+  var payload = qualifierPayload_(false);
+  payload.ok = true;
+  payload.board = leaderboard_(readResults_(), false, null, readMatchTeams_());
+  return payload;
+}
+
+/** Saves the organiser's selection. Rank is never used to decide anything. */
+function adminQualifierSave_(payload, actor) {
+  var state = qualifierState_();
+  var teams = adminTeams_().teams || [];
+  var approved = {};
+  for (var i = 0; i < teams.length; i++) {
+    if (teams[i].status === 'APPROVED') approved[teams[i].id] = teams[i];
+  }
+
+  if (payload.limit !== undefined && payload.limit !== '') {
+    var limit = Number(payload.limit);
+    if (!isFinite(limit) || limit < 1 || limit > 500 || Math.round(limit) !== limit) {
+      return { ok: false, code: 'LIMIT', error: 'Choose how many teams qualify, from 1 to 500.' };
+    }
+    state.limit = limit;
+  }
+
+  if (payload.selected !== undefined) {
+    var list = payload.selected || [];
+    if (list.length !== undefined && list.length > 500) {
+      return { ok: false, code: 'SELECT', error: 'That is more qualifiers than this tournament can hold.' };
+    }
+    var previous = {};
+    for (var p = 0; p < state.selected.length; p++) previous[state.selected[p].teamId] = state.selected[p];
+    var seen = {};
+    var next = [];
+    var now = new Date().toISOString();
+    var who = actor ? actor.id : 'organiser';
+    for (var s = 0; s < list.length; s++) {
+      var item = list[s];
+      var teamId = cleanText_(typeof item === 'string' ? item : item.teamId);
+      if (!teamId) continue;
+      if (seen[teamId]) continue;
+      if (!approved[teamId]) {
+        return { ok: false, code: 'ELIGIBLE', error: 'Only an approved team can be selected as a qualifier.' };
+      }
+      seen[teamId] = true;
+      var note = cleanText_(typeof item === 'string' ? '' : item.note).slice(0, 300);
+      var old = previous[teamId];
+      next.push({
+        teamId: teamId,
+        teamName: approved[teamId].teamName,
+        note: note,
+        by: old ? old.by : who,
+        at: old ? old.at : now
+      });
+    }
+    state.selected = next;
+    if (state.limit && next.length > state.limit) {
+      return {
+        ok: false, code: 'LIMIT',
+        error: next.length + ' teams are selected but only ' + state.limit + ' can qualify. Raise the number or remove a team.'
+      };
+    }
+  }
+
+  if (!state.limit && state.selected.length) state.limit = state.selected.length;
+  state.updatedAt = new Date().toISOString();
+  saveSetting_('qualifiers', JSON.stringify(state), actor);
+  orgAudit_(actor, 'qualifier-save', 'qualifiers',
+    state.selected.length + ' selected of ' + (state.limit || '?'), 'ok');
+
+  var fresh = adminQualifierGet_();
+  fresh.message = state.selected.length + ' team(s) selected. Publish to make them official.';
+  return fresh;
+}
+
+/** Publishing the qualifiers is a deliberate, separate step. */
+function adminQualifierConfirm_(payload, actor) {
+  if (payload.confirm !== true) {
+    return {
+      ok: false, code: 'CONFIRM',
+      error: 'Tick the confirmation to publish this qualifier list. It is shown publicly once published.'
+    };
+  }
+  var state = qualifierState_();
+  if (!state.selected.length) {
+    return { ok: false, code: 'EMPTY', error: 'Select at least one qualifying team first.' };
+  }
+  if (state.limit && state.selected.length > state.limit) {
+    return { ok: false, code: 'LIMIT', error: 'More teams are selected than the number that qualifies.' };
+  }
+
+  /* A selected team that is no longer approved must not be published. */
+  var teams = adminTeams_().teams || [];
+  var approved = {};
+  for (var i = 0; i < teams.length; i++) if (teams[i].status === 'APPROVED') approved[teams[i].id] = true;
+  var dropped = [];
+  var kept = [];
+  for (var s = 0; s < state.selected.length; s++) {
+    if (approved[state.selected[s].teamId]) kept.push(state.selected[s]);
+    else dropped.push(state.selected[s].teamName || state.selected[s].teamId);
+  }
+  if (dropped.length) {
+    return {
+      ok: false, code: 'ELIGIBLE',
+      error: 'These teams are no longer approved: ' + dropped.join(', ') + '. Remove them first.'
+    };
+  }
+
+  state.confirmed = true;
+  state.confirmedAt = new Date().toISOString();
+  state.confirmedBy = actor ? actor.id : 'organiser';
+  state.updatedAt = state.confirmedAt;
+  saveSetting_('qualifiers', JSON.stringify(state), actor);
+  orgAudit_(actor, 'qualifier-publish', 'qualifiers', state.selected.length + ' qualifier(s)', 'ok');
+
+  var fresh = adminQualifierGet_();
+  fresh.message = state.selected.length + ' qualifier(s) published to the website.';
+  return fresh;
+}
+
+function adminQualifierUnpublish_(payload, actor) {
+  var state = qualifierState_();
+  if (!state.confirmed) return { ok: false, code: 'EMPTY', error: 'The qualifier list is not published.' };
+  state.confirmed = false;
+  state.confirmedAt = '';
+  state.confirmedBy = '';
+  state.updatedAt = new Date().toISOString();
+  saveSetting_('qualifiers', JSON.stringify(state), actor);
+  orgAudit_(actor, 'qualifier-unpublish', 'qualifiers', 'unpublished', 'ok');
+  var fresh = adminQualifierGet_();
+  fresh.message = 'The qualifier list is hidden again. The selection is kept.';
+  return fresh;
 }
 
 function roomFromRow_(rowNumber, row) {
@@ -6702,6 +7811,8 @@ function roomFromRow_(rowNumber, row) {
   var roomId = cleanText_(row[ROOM_COL.ROOM_ID - 1]);
   var roomPassword = cleanText_(row[ROOM_COL.ROOM_PASSWORD - 1]);
   var code = cleanText_(row[ROOM_COL.ROOM - 1]).toUpperCase().slice(0, 1) || 'A';
+  var scheduled = tournamentDateTime_(row[ROOM_COL.SCHEDULED - 1]);
+  var published = tournamentDateTime_(row[ROOM_COL.PUBLISHED - 1]);
   return {
     row: rowNumber,
     matchId: normaliseMatchId_(row[ROOM_COL.MATCH - 1]),
@@ -6713,7 +7824,13 @@ function roomFromRow_(rowNumber, row) {
     releaseAt: release ? release.toISOString() : '',
     releaseLabel: release ? tournamentLabel_(release) : '',
     roomReleased: !!(release && release.getTime() <= new Date().getTime()),
-    notes: cleanText_(row[ROOM_COL.NOTES - 1])
+    notes: cleanText_(row[ROOM_COL.NOTES - 1]),
+    // Blank means this room has not overridden the match-level detail.
+    map: cleanText_(row[ROOM_COL.MAP - 1]),
+    scheduledAt: scheduled ? scheduled.toISOString() : '',
+    scheduledLabel: scheduled ? tournamentLabel_(scheduled) : '',
+    status: cleanText_(row[ROOM_COL.STATUS - 1]).toUpperCase(),
+    publishedAt: published ? published.toISOString() : ''
   };
 }
 
@@ -6829,7 +7946,10 @@ function ensureTournamentSheets_() {
   for (var m = 0; m < tournamentMatchIds_().length; m++) {
     var matchId = tournamentMatchIds_()[m];
     if (existing[matchId]) continue;
-    sheet.appendRow([matchId, m + 1, '', '', 'SCHEDULED', '', '', '', '', now, 'system', '', 'QUALIFIER', '']);
+    /* A new match starts on the published sample rotation, so the rulebook and
+       the schedule agree from the first load. */
+    sheet.appendRow([matchId, m + 1, CONFIG.DEFAULT_MAP_ROTATION[matchId] || '', '', 'SCHEDULED',
+      '', '', '', '', now, 'system', '', 'QUALIFIER', '']);
   }
   var teamSheet = matchTeamSheet_();
   extendHeaders_(teamSheet, MATCH_TEAM_HEADERS);
@@ -6854,6 +7974,17 @@ function ensureTournamentSheets_() {
   var matchValues = matchRows > 0
     ? sheet.getRange(2, 1, matchRows, MATCH_HEADERS.length).getValues()
     : [];
+  /* Rows seeded before the rotation existed get their sample map once. A map
+     the organiser has already chosen is never overwritten. */
+  for (var b = 0; b < matchValues.length; b++) {
+    var bid = normaliseMatchId_(matchValues[b][MATCH_COL.ID - 1]);
+    if (!bid || cleanText_(matchValues[b][MATCH_COL.MAP - 1])) continue;
+    var seedMap = CONFIG.DEFAULT_MAP_ROTATION[bid] || '';
+    if (!seedMap) continue;
+    sheet.getRange(b + 2, MATCH_COL.MAP).setValue(seedMap);
+    matchValues[b][MATCH_COL.MAP - 1] = seedMap;
+  }
+
   var legacy = {};
   for (var l = 0; l < matchValues.length; l++) {
     var lid = normaliseMatchId_(matchValues[l][MATCH_COL.ID - 1]);
@@ -6876,10 +8007,12 @@ function ensureTournamentSheets_() {
     }
   }
   evidenceSheet_();
+  resultHistorySheet_();
 
   sheet.getRange(2, MATCH_COL.SCHEDULED, Math.max(sheet.getLastRow() - 1, 1), 1).setNumberFormat('dd mmm yyyy, hh:mm AM/PM');
   sheet.getRange(2, MATCH_COL.RELEASE, Math.max(sheet.getLastRow() - 1, 1), 1).setNumberFormat('dd mmm yyyy, hh:mm AM/PM');
   roomsSheet.getRange(2, ROOM_COL.RELEASE, Math.max(roomsSheet.getLastRow() - 1, 1), 1).setNumberFormat('dd mmm yyyy, hh:mm AM/PM');
+  roomsSheet.getRange(2, ROOM_COL.SCHEDULED, Math.max(roomsSheet.getLastRow() - 1, 1), 1).setNumberFormat('dd mmm yyyy, hh:mm AM/PM');
   resultsSheet.getRange(2, RESULT_COL.UPDATED, Math.max(resultsSheet.getLastRow() - 1, 1), 1).setNumberFormat('dd mmm yyyy, hh:mm AM/PM');
 
   /* The old dashboard remembered extra rooms here (M7, M8...). Six matches is
@@ -6992,7 +8125,9 @@ function readResults_() {
   var values = sheet.getRange(2, 1, rows, RESULT_HEADERS.length).getValues();
   var out = [];
   for (var i = 0; i < values.length; i++) out.push(resultFromRow_(i + 2, values[i]));
-  return out;
+  /* Every reader of a result goes through here, so the penalty deduction is
+     applied exactly once, wherever the score is used. */
+  return applyPenalties_(out);
 }
 
 function tournamentTeam_(teamId) {
@@ -7093,45 +8228,77 @@ function officialRows_(rows) {
   return out;
 }
 
-/**
- * The combined board of one stage: every verified result of every visible
- * match of that stage, added per team. A match a team did not play is reported
- * as null, never as zero points.
- */
-function stageBoard_(stage, matches, results, limit) {
-  var tie = tieBreakers_();
-  var ids = [];
-  for (var m = 0; m < matches.length && ids.length < limit; m++) {
-    if (matches[m].stage === stage) ids.push(matches[m].id);
+/** Matches of one stage that are actually configured (1 to 6). */
+function stageMatchList_(stage, matches, limit) {
+  var wanted = normaliseMatchStage_(stage);
+  var max = Number(limit) || configuredMatchCount_();
+  var out = [];
+  for (var i = 0; i < matches.length && out.length < max; i++) {
+    if (matches[i].stage === wanted) out.push(matches[i]);
   }
-  var perMatch = {};
+  return out;
+}
+
+/**
+ * THE cumulative board. Every other overall table is this function with a
+ * different filter, so the dashboard and the public website can never disagree:
+ *   - stage only            → stage overall
+ *   - stage + room          → that room's overall table
+ *   - no stage, all official → combined tournament overall
+ * A team that did not play a match has no entry for it (null), never 0 points.
+ * A cancelled match is listed but never counted and never blocks finality.
+ */
+function cumulativeBoard_(options) {
+  var opts = options || {};
+  var matches = opts.matches || [];
+  var results = opts.results || [];
+  var tie = opts.tie || tieBreakers_();
+  var room = opts.room ? normaliseRoomCode_(opts.room) : '';
+  var stage = opts.stage ? normaliseMatchStage_(opts.stage) : '';
+  var stageMatches = stage
+    ? stageMatchList_(stage, matches, opts.limit)
+    : matches.slice(0, Number(opts.limit) || matches.length);
+
+  var ids = [];
+  var cancelled = {};
+  for (var m = 0; m < stageMatches.length; m++) {
+    ids.push(stageMatches[m].id);
+    cancelled[stageMatches[m].id] = stageMatches[m].status === 'CANCELLED';
+  }
+
   var teams = {};
   var order = [];
   for (var i = 0; i < results.length; i++) {
     var row = results[i];
     if (ids.indexOf(row.matchId) === -1) continue;
+    if (cancelled[row.matchId]) continue;
+    if (room && (row.room || 'A') !== room) continue;
     if (row.status !== 'VERIFIED' && row.status !== 'PUBLISHED') continue;
     if (!teams[row.teamId]) {
       teams[row.teamId] = {
         teamId: row.teamId, teamName: row.teamName, total: 0, kills: 0,
-        placementPoints: 0, killPoints: 0, matches: 0, bestPlacement: 0,
-        byMatch: {}, countedMatches: {}
+        placementPoints: 0, killPoints: 0, penaltyPoints: 0, matches: 0,
+        bestPlacement: 0, byMatch: {}, countedMatches: {},
+        room: row.room || 'A', slot: row.slot || ''
       };
       order.push(row.teamId);
     }
     var team = teams[row.teamId];
-    team.total += Number(row.total) || 0;
+    team.teamName = team.teamName || row.teamName;
+    team.total = Math.round((team.total + (Number(row.total) || 0)) * 100) / 100;
     team.kills += Number(row.kills) || 0;
     team.placementPoints += Number(row.placementPoints) || 0;
     team.killPoints += Number(row.killPoints) || 0;
+    team.penaltyPoints = Math.round((team.penaltyPoints + (Number(row.penaltyPoints) || 0)) * 100) / 100;
     team.matches++;
     team.byMatch[row.matchId] = Number(row.total) || 0;
     team.countedMatches[row.matchId] = true;
+    if (row.room) team.room = row.room;
     if (!team.bestPlacement || (row.placement && row.placement < team.bestPlacement)) {
       team.bestPlacement = row.placement;
     }
-    perMatch[row.matchId] = true;
   }
+
   var rows = [];
   for (var t = 0; t < order.length; t++) rows.push(teams[order[t]]);
   sortByTieBreakers_(rows, tie);
@@ -7139,51 +8306,122 @@ function stageBoard_(stage, matches, results, limit) {
 
   var matchInfo = [];
   var pending = 0;
+  var countable = 0;
   for (var k = 0; k < ids.length; k++) {
     var count = 0;
-    var allVerified = true;
+    var official = 0;
     for (var j = 0; j < results.length; j++) {
       if (results[j].matchId !== ids[k]) continue;
+      if (room && (results[j].room || 'A') !== room) continue;
       count++;
-      if (results[j].status !== 'VERIFIED' && results[j].status !== 'PUBLISHED') allVerified = false;
+      if (results[j].status === 'VERIFIED' || results[j].status === 'PUBLISHED') official++;
     }
-    if (!count || !allVerified) pending++;
-    matchInfo.push({ id: ids[k], results: count, verified: count > 0 && allVerified });
+    var isCancelled = !!cancelled[ids[k]];
+    var verified = isCancelled ? false : (count > 0 && official === count);
+    if (!isCancelled) {
+      countable++;
+      if (!verified) pending++;
+    }
+    matchInfo.push({ id: ids[k], results: count, official: official, verified: verified, cancelled: isCancelled });
   }
+
   return {
     stage: stage,
+    room: room,
     matches: matchInfo,
     rows: rows,
     provisional: pending > 0,
-    final: ids.length > 0 && pending === 0
+    final: countable > 0 && pending === 0
   };
 }
 
-function leaderboard_(results, publishedOnly) {
+/** The stage board, unchanged for every existing caller. */
+function stageBoard_(stage, matches, results, limit) {
+  return cumulativeBoard_({ stage: stage, matches: matches, results: results, limit: limit });
+}
+
+/** One room's cumulative table for a stage. */
+function roomBoard_(stage, room, matches, results, limit) {
+  return cumulativeBoard_({ stage: stage, room: room, matches: matches, results: results, limit: limit });
+}
+
+/** Every room's cumulative table, keyed by stage and then room. */
+function roomBoardsByStage_(stages, rooms, matches, results) {
+  var out = {};
+  for (var s = 0; s < stages.length; s++) {
+    out[stages[s]] = {};
+    for (var r = 0; r < rooms.length; r++) {
+      out[stages[s]][rooms[r]] = roomBoard_(stages[s], rooms[r], matches, results,
+        matchCountForStage_(stages[s]));
+    }
+  }
+  return out;
+}
+
+/**
+ * The combined tournament board: every official result of every room, added
+ * once per team. `room` and `slot` come from the team's active seat, so a team
+ * is never listed twice for playing in two rooms. Results from a cancelled
+ * match are excluded, exactly as on every other board.
+ */
+function leaderboard_(results, publishedOnly, matches, assignments) {
+  var list = matches || readMatches_();
+  var seats = assignments || readMatchTeams_();
+  var cancelled = {};
+  for (var c = 0; c < list.length; c++) {
+    if (list[c].status === 'CANCELLED') cancelled[list[c].id] = true;
+  }
+
   var byTeam = {};
+  var order = [];
   for (var i = 0; i < results.length; i++) {
     var row = results[i];
     if (!row.teamId || !row.matchId) continue;
     if (row.status === 'DRAFT') continue;
     if (publishedOnly && row.status !== 'PUBLISHED') continue;
-    var team = byTeam[row.teamId] || {
-      teamId: row.teamId, teamName: row.teamName, matches: 0, kills: 0, booyah: 0,
-      placementPoints: 0, killPoints: 0, total: 0, bestPlacement: 0
-    };
+    if (cancelled[row.matchId]) continue;
+    var team = byTeam[row.teamId];
+    if (!team) {
+      team = {
+        teamId: row.teamId, teamName: row.teamName, matches: 0, kills: 0, booyah: 0,
+        placementPoints: 0, killPoints: 0, penaltyPoints: 0, total: 0,
+        bestPlacement: 0, byMatch: {}, room: '', slot: ''
+      };
+      byTeam[row.teamId] = team;
+      order.push(row.teamId);
+    }
     team.teamName = team.teamName || row.teamName;
     team.matches++;
     if (Number(row.placement) === 1) team.booyah++;
     team.kills += Number(row.kills) || 0;
     team.placementPoints += Number(row.placementPoints) || 0;
     team.killPoints += Number(row.killPoints) || 0;
-    team.total += Number(row.total) || 0;
+    /* Deductions are already inside row.total; this is the running display
+       total, summed once per published match row. */
+    team.penaltyPoints = Math.round((team.penaltyPoints + (Number(row.penaltyPoints) || 0)) * 100) / 100;
+    team.total = Math.round((team.total + (Number(row.total) || 0)) * 100) / 100;
+    team.byMatch[row.matchId] = Number(row.total) || 0;
     if (!team.bestPlacement || (row.placement && row.placement < team.bestPlacement)) team.bestPlacement = row.placement;
-    byTeam[row.teamId] = team;
   }
+
+  /* Room and slot are a property of the seat, not of the score. */
+  for (var t = 0; t < order.length; t++) {
+    var entry = byTeam[order[t]];
+    var seat = null;
+    for (var a = 0; a < seats.length; a++) {
+      if (seats[a].teamId !== entry.teamId || seats[a].state !== 'ACTIVE') continue;
+      if (!seat || String(seats[a].matchId) > String(seat.matchId)) seat = seats[a];
+    }
+    if (seat) {
+      entry.room = seat.room || 'A';
+      entry.slot = seat.slot || '';
+    }
+  }
+
   var out = [];
-  for (var id in byTeam) if (Object.prototype.hasOwnProperty.call(byTeam, id)) out.push(byTeam[id]);
+  for (var id2 = 0; id2 < order.length; id2++) out.push(byTeam[order[id2]]);
   sortByTieBreakers_(out, tieBreakers_());
-  for (var r = 0; r < out.length; r++) out[r].rank = r + 1;
+  for (var r2 = 0; r2 < out.length; r2++) out[r2].rank = r2 + 1;
   return out;
 }
 
@@ -7240,6 +8478,9 @@ function adminTournament_() {
       for (var p = 0; p < panelResults.length; p++) {
         if (panelResults[p].status === 'PUBLISHED') publishedPanel++;
       }
+      /* Each room owns its own map, start time and status; a blank stored
+         value inherits the Matches row, which is how old rows behave. */
+      var schedule = roomScheduleFor_(room, matches[m]);
       matches[m].rooms.push({
         room: codes[c],
         label: roomLabel_(codes[c]),
@@ -7249,12 +8490,22 @@ function adminTournament_() {
         releaseAt: room ? room.releaseAt : '',
         releaseLabel: room && room.releaseLabel ? room.releaseLabel : '',
         roomReleased: !!(room && room.roomReleased),
+        map: schedule.map,
+        scheduledAt: schedule.scheduledAt,
+        scheduledLabel: schedule.scheduledLabel,
+        scheduleStatus: schedule.status,
+        mapInherited: schedule.inheritedMap,
+        scheduleInherited: schedule.inheritedSchedule,
+        statusInherited: schedule.inheritedStatus,
+        publishedAt: schedule.publishedAt,
         teams: panelTeams,
         teamCount: panelTeams.length,
         resultCount: panelResults.length,
         publishedCount: publishedPanel,
         status: roomResultStatus_(panelResults),
-        leaderboard: standingsFor_(officialRows_(panelResults), tie)
+        leaderboard: standingsFor_(officialRows_(panelResults), tie),
+        overall: roomBoard_(matches[m].stage, codes[c], matches, results,
+          matchCountForStage_(matches[m].stage))
       });
     }
     // Room A stays mirrored on the match itself for older readers.
@@ -7292,6 +8543,11 @@ function adminTournament_() {
     matches: matches,
     results: results,
     rooms: codes,
+    maxRooms: allRoomCodes_().length,
+    roomOveralls: roomBoardsByStage_(MATCH_STAGES, codes, matches, results),
+    overallBoard: leaderboard_(results, false, matches, assignments),
+    qualifiers: qualifierPayload_(false),
+    resultHistory: readResultHistory_({ limit: 50 }),
     matchIds: tournamentMatchIds_(),
     matchCount: configuredMatchCount_(),
     stageMatchCounts: stageMatchCounts_(),
@@ -7300,12 +8556,13 @@ function adminTournament_() {
     stageBoards: stageBoards,
     evidence: readEvidence_(),
     teams: adminTeams_().teams,
-    leaderboard: leaderboard_(results, false),
-    publishedLeaderboard: leaderboard_(results, true),
+    leaderboard: leaderboard_(results, false, matches, assignments),
+    publishedLeaderboard: leaderboard_(results, true, matches, assignments),
     placementPoints: placementPoints_(),
     killPoints: killPoints_(),
     tieBreakers: tie,
     maxTeams: maxTeams_(),
+    approvedTeams: approvedTeamCount_(),
     generatedAt: new Date().toISOString()
   };
 }
@@ -7346,9 +8603,38 @@ function evidenceFor_(matchId, room) {
   return null;
 }
 
+/** One full TournamentRooms row, so a strict setValues never loses columns. */
+function roomRowValues_(row, now, who) {
+  return [
+    row.matchId, row.room, row.roomId || '', row.roomPassword || '', row.releaseAt || '',
+    row.notes || '', now, who,
+    row.map || '', row.scheduledAt || '', row.status || '', row.publishedAt || ''
+  ];
+}
+
+/** The effective room-scoped match details, inheriting the Matches row when a
+    room has not overridden them (which is how old rows behave). */
+function roomScheduleFor_(room, match) {
+  var base = match || {};
+  return {
+    map: cleanText_(room && room.map) || cleanText_(base.map),
+    scheduledAt: (room && room.scheduledAt) || cleanText_(base.scheduledAt),
+    scheduledLabel: (room && room.scheduledAt)
+      ? room.scheduledLabel
+      : (base.scheduledLabel || 'Not scheduled'),
+    status: normaliseMatchStatus_(cleanText_(room && room.status) || base.status),
+    inheritedMap: !(room && room.map),
+    inheritedSchedule: !(room && room.scheduledAt),
+    inheritedStatus: !(room && room.status),
+    publishedAt: (room && room.publishedAt) || cleanText_(base.publishedAt)
+  };
+}
+
 /**
- * Saves one room's credentials. Each room keeps its own Room ID, password and
- * release time, so Room A's details can never be written over Room B's.
+ * Saves one room: its credentials, release time and its own map, start time and
+ * status. Saving Room A can never write Room B's row and vice versa. Fields the
+ * caller does not send keep their stored value, so a credential save never
+ * blanks a schedule and a schedule save never blanks a credential.
  */
 function adminRoomSave_(payload, actor) {
   var matchId = normaliseMatchId_(payload.matchId);
@@ -7356,43 +8642,94 @@ function adminRoomSave_(payload, actor) {
   var code = normaliseRoomCode_(payload.room || 'A');
   if (!code) return { ok: false, code: 'ROOM', error: 'Choose a room.' };
 
-  var roomId = cleanText_(payload.roomId).slice(0, 40);
-  var roomPassword = cleanText_(payload.roomPassword).slice(0, 40);
-  var releaseText = cleanText_(payload.releaseAt);
-  var releaseAt = releaseText ? tournamentDateTime_(releaseText) : null;
-  if (releaseText && !releaseAt) {
-    return { ok: false, code: 'DATE', error: 'The release time is not valid.' };
+  var target = roomFor_(readRooms_(), matchId, code);
+  if (!target) {
+    return {
+      ok: false, code: 'ROOM',
+      error: roomLabel_(code) + ' is not open yet. This field only needs ' +
+        matchRoomCodes_().map(function (r) { return roomLabel_(r); }).join(', ') +
+        '. Reload the dashboard after approving more teams.'
+    };
   }
-  if ((roomId || roomPassword) && !releaseAt) {
+
+  var match = null;
+  var matches = readMatches_();
+  for (var i = 0; i < matches.length; i++) if (matches[i].id === matchId) match = matches[i];
+  var effective = roomScheduleFor_(target, match);
+
+  var roomId = payload.roomId === undefined ? (target.roomId || '') : cleanText_(payload.roomId).slice(0, 40);
+  var roomPassword = payload.roomPassword === undefined
+    ? (target.roomPassword || '') : cleanText_(payload.roomPassword).slice(0, 40);
+
+  var releaseAt = tournamentDateTime_(target.releaseAt);
+  if (payload.releaseAt !== undefined) {
+    var releaseText = cleanText_(payload.releaseAt);
+    releaseAt = releaseText ? tournamentDateTime_(releaseText) : null;
+    if (releaseText && !releaseAt) {
+      return { ok: false, code: 'DATE', error: 'The release time is not valid.' };
+    }
+  }
+  if ((roomId || roomPassword) && (!releaseAt || isNaN(releaseAt.getTime()))) {
     return { ok: false, code: 'RELEASE', error: 'Set a release time. Credentials must never be visible early.' };
   }
 
-  var target = roomFor_(readRooms_(), matchId, code);
-  if (!target) return { ok: false, code: 'ROOM', error: 'That room row is missing. Reload the dashboard.' };
+  var map = payload.map === undefined ? effective.map : cleanText_(payload.map).slice(0, 40);
+  var scheduledAt = effective.scheduledAt;
+  if (payload.scheduledAt !== undefined) {
+    var whenText = cleanText_(payload.scheduledAt);
+    var when = whenText ? tournamentDateTime_(whenText) : null;
+    if (whenText && !when) {
+      return { ok: false, code: 'DATE', error: 'The scheduled date and time is not valid.' };
+    }
+    scheduledAt = when ? when.toISOString() : '';
+  }
+  var status = payload.status === undefined
+    ? effective.status : normaliseMatchStatus_(payload.status);
+
+  /* A room's map is locked once that room's match is live or completed. */
+  var mapChanged = !!(map && effective.map && effective.map !== map);
+  var locked = effective.status === 'COMPLETED' || effective.status === 'LIVE' || !!effective.publishedAt;
+  if (mapChanged && locked && payload.confirmMapChange !== true) {
+    return {
+      ok: false, code: 'MAP',
+      error: 'This room is already ' + effective.status.toLowerCase() +
+        '. Tick the map confirmation to change it; the change is recorded in the audit log.'
+    };
+  }
 
   var now = new Date();
   var who = actor ? actor.id : 'organiser';
-  roomSheet_().getRange(target.row, 1, 1, ROOM_HEADERS.length).setValues([[
-    matchId, code, roomId, roomPassword, releaseAt || '',
-    cleanText_(payload.notes).slice(0, 300), now, who
-  ]]);
+  roomSheet_().getRange(target.row, 1, 1, ROOM_HEADERS.length).setValues([roomRowValues_({
+    matchId: matchId,
+    room: code,
+    roomId: roomId,
+    roomPassword: roomId || roomPassword ? roomPassword : '',
+    releaseAt: releaseAt ? releaseAt.toISOString() : '',
+    notes: payload.notes === undefined ? (target.notes || '') : cleanText_(payload.notes).slice(0, 300),
+    map: payload.map === undefined ? (target.map || '') : map,
+    scheduledAt: payload.scheduledAt === undefined ? (target.scheduledAt || '') : scheduledAt,
+    status: payload.status === undefined ? (target.status || '') : status,
+    publishedAt: target.publishedAt || ''
+  }, now, who)]);
 
   // Room A is mirrored onto the Matches tab for readers that predate rooms.
-  if (code === 'A') {
-    var match = null;
-    var matches = readMatches_();
-    for (var i = 0; i < matches.length; i++) if (matches[i].id === matchId) match = matches[i];
-    if (match) {
-      var sheet = matchSheet_();
-      sheet.getRange(match.row, MATCH_COL.ROOM_ID).setValue(roomId);
-      sheet.getRange(match.row, MATCH_COL.ROOM_PASSWORD).setValue(roomPassword);
-      sheet.getRange(match.row, MATCH_COL.RELEASE).setValue(releaseAt || '');
-    }
+  if (code === 'A' && match) {
+    var sheet = matchSheet_();
+    sheet.getRange(match.row, MATCH_COL.ROOM_ID).setValue(roomId);
+    sheet.getRange(match.row, MATCH_COL.ROOM_PASSWORD).setValue(roomPassword);
+    sheet.getRange(match.row, MATCH_COL.RELEASE).setValue(releaseAt || '');
   }
 
+  if (mapChanged) {
+    orgAudit_(actor, 'room-map', matchId + ':' + code,
+      effective.map + ' -> ' + map +
+      (cleanText_(payload.mapReason) ? ' · ' + cleanText_(payload.mapReason) : ''),
+      locked ? 'confirmed' : 'ok');
+  }
   orgAudit_(actor, 'room-save', matchId + ':' + code,
     (roomId ? 'room id set' : 'room id cleared') +
-    (releaseAt ? ' · release ' + tournamentLabel_(releaseAt) : ''), 'ok');
+    (releaseAt ? ' · release ' + tournamentLabel_(releaseAt) : '') +
+    ' · ' + status, 'ok');
   return {
     ok: true,
     room: roomFor_(readRooms_(), matchId, code),
@@ -7498,7 +8835,11 @@ function adminRoomResultsSave_(payload, actor) {
       killPoints: killPoints,
       total: Math.round((placementPoints + killPoints) * 100) / 100,
       previous: current ? {
-        placement: current.placement, kills: current.kills, total: current.total, status: current.status
+        placement: current.placement, kills: current.kills,
+        placementPoints: current.placementPoints, killPoints: current.killPoints,
+        total: Math.round(((Number(current.placementPoints) || 0) +
+          (Number(current.killPoints) || 0)) * 100) / 100,
+        status: current.status
       } : null
     });
   }
@@ -7507,6 +8848,7 @@ function adminRoomResultsSave_(payload, actor) {
   var now = new Date();
   var who = actor ? actor.id : 'organiser';
   var notes = cleanText_(payload.notes).slice(0, 300);
+  var reason = cleanText_(payload.reason).slice(0, 300);
   for (var p = 0; p < prepared.length; p++) {
     var row = prepared[p];
     var target = existing[row.teamId];
@@ -7515,9 +8857,21 @@ function adminRoomResultsSave_(payload, actor) {
     if (target) sheet.getRange(target.row, 1, 1, RESULT_HEADERS.length).setValues([values]);
     else sheet.appendRow(values);
     if (row.previous && (row.previous.placement !== row.placement || row.previous.kills !== row.kills)) {
+      /* The overwritten values are kept in their own tab before anything else
+         can happen, so a correction never destroys the previous result. */
+      writeResultHistory_({
+        matchId: matchId, room: code, teamId: row.teamId, teamName: row.teamName,
+        oldPlacement: row.previous.placement, oldKills: row.previous.kills,
+        oldPlacementPoints: row.previous.placementPoints, oldKillPoints: row.previous.killPoints,
+        oldTotal: row.previous.total, oldStatus: row.previous.status,
+        newPlacement: row.placement, newKills: row.kills,
+        newPlacementPoints: row.placementPoints, newKillPoints: row.killPoints,
+        newTotal: row.total, newStatus: 'DRAFT', reason: reason
+      }, actor);
       orgAudit_(actor, 'result-correct', matchId + ':' + code + ':' + row.teamId,
         'was P' + row.previous.placement + ' / ' + row.previous.kills + ' kills (' + row.previous.total + ' pts, ' + row.previous.status + ')' +
-        ' → P' + row.placement + ' / ' + row.kills + ' kills (' + row.total + ' pts)', 'ok');
+        ' → P' + row.placement + ' / ' + row.kills + ' kills (' + row.total + ' pts)' +
+        (reason ? ' · ' + reason : ''), 'ok');
     }
   }
 
@@ -7560,10 +8914,18 @@ function adminRoomResultStatus_(payload, actor) {
 
   var sheet = resultSheet_();
   var now = new Date();
+  var touched = 0;
   for (var r = 0; r < rows.length; r++) {
+    /* Published is terminal: submitting or verifying a room must never quietly
+       take a published result off the website. Unpublishing is its own action. */
+    if (rows[r].status === 'PUBLISHED' && status !== 'PUBLISHED' && payload.unpublish !== true) continue;
     sheet.getRange(rows[r].row, RESULT_COL.STATUS).setValue(status);
     sheet.getRange(rows[r].row, RESULT_COL.ROOM).setValue(code);
     if (status === 'PUBLISHED') sheet.getRange(rows[r].row, RESULT_COL.PUBLISHED).setValue(now);
+    touched++;
+  }
+  if (!touched) {
+    return { ok: false, code: 'EMPTY', error: 'Every result in ' + roomLabel_(code) + ' is already published.' };
   }
   orgAudit_(actor, 'room-result-status', matchId + ':' + code, status + ' · ' + rows.length + ' row(s)', 'ok');
   return { ok: true, status: status, message: matchId + ' ' + roomLabel_(code) + ' results are ' + status.toLowerCase() + '.' };
@@ -7607,8 +8969,8 @@ function adminResultEvidence_(payload, actor) {
   var file;
   try {
     var folder;
-    var folders = DriveApp.getFoldersByName(CONFIG.EVIDENCE_FOLDER || 'QQSGP Referee Evidence');
-    folder = folders.hasNext() ? folders.next() : DriveApp.createFolder(CONFIG.EVIDENCE_FOLDER || 'QQSGP Referee Evidence');
+    var folders = DriveApp.getFoldersByName(CONFIG.EVIDENCE_FOLDER || 'QQGPT Referee Evidence');
+    folder = folders.hasNext() ? folders.next() : DriveApp.createFolder(CONFIG.EVIDENCE_FOLDER || 'QQGPT Referee Evidence');
     file = folder.createFile(Utilities.newBlob(bytes, mime, name));
     try { file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW); } catch (ignored) {}
   } catch (error) {
@@ -7676,6 +9038,19 @@ function adminMatchSave_(payload, actor) {
   var stage = normaliseMatchStage_(payload.stage || target.stage || 'QUALIFIER');
   var room = cleanText_(payload.roomLabel !== undefined ? payload.roomLabel : target.room).slice(0, 20);
 
+  /* A map may be changed while a match is still being planned. Once it is live
+     or completed the change needs a deliberate confirmation, and either way the
+     before/after is written to the audit log. */
+  var mapChanged = !!(map && cleanText_(target.map) && cleanText_(target.map) !== map);
+  var mapLocked = target.status === 'COMPLETED' || target.status === 'LIVE' || !!target.publishedAt;
+  if (mapChanged && mapLocked && payload.confirmMapChange !== true) {
+    return {
+      ok: false, code: 'MAP',
+      error: 'This match is already ' + (target.status === 'COMPLETED' ? 'completed' : 'live') +
+        '. Tick the map confirmation to change it; the change is recorded in the audit log.'
+    };
+  }
+
   var now = new Date();
   var who = actor ? actor.id : 'organiser';
   sheet.getRange(target.row, 1, 1, MATCH_HEADERS.length).setValues([[
@@ -7686,9 +9061,12 @@ function adminMatchSave_(payload, actor) {
   ]]);
 
   if (credentialFields && roomARow) {
-    roomSheet_().getRange(roomARow.row, 1, 1, ROOM_HEADERS.length).setValues([[
-      matchId, 'A', roomId, roomPassword, releaseAt || '', roomARow.notes || '', now, who
-    ]]);
+    roomSheet_().getRange(roomARow.row, 1, 1, ROOM_HEADERS.length).setValues([roomRowValues_({
+      matchId: matchId, room: 'A', roomId: roomId, roomPassword: roomPassword,
+      releaseAt: releaseAt ? releaseAt.toISOString() : '', notes: roomARow.notes || '',
+      map: roomARow.map || '', scheduledAt: roomARow.scheduledAt || '',
+      status: roomARow.status || '', publishedAt: roomARow.publishedAt || ''
+    }, now, who)]);
   }
 
   var fresh = null;
@@ -7698,6 +9076,13 @@ function adminMatchSave_(payload, actor) {
   orgAudit_(actor, 'match-save', matchId,
     (map ? map + ' · ' : '') + (scheduledAt ? tournamentLabel_(scheduledAt) : 'no time') + ' · ' + status,
     'ok');
+
+  if (mapChanged) {
+    orgAudit_(actor, 'match-map', matchId,
+      cleanText_(target.map) + ' -> ' + map +
+      (cleanText_(payload.mapReason) ? ' · ' + cleanText_(payload.mapReason) : ''),
+      mapLocked ? 'confirmed' : 'ok');
+  }
 
   // Notifications are best-effort and never undo a saved match.
   try {
@@ -7719,6 +9104,102 @@ function adminMatchSave_(payload, actor) {
   return { ok: true, match: fresh, message: 'Match saved.' };
 }
 
+/** The matches the organiser is actually playing (1 to 6 per stage). */
+function visibleMatchIds_() {
+  var matches = readMatches_();
+  var seen = {};
+  var out = [];
+  for (var i = 0; i < matches.length; i++) {
+    var stage = matches[i].stage;
+    var used = seen[stage] || 0;
+    seen[stage] = used + 1;
+    if (used >= matchCountForStage_(stage)) continue;
+    out.push(matches[i].id);
+  }
+  return out;
+}
+
+/**
+ * Validates one seat without writing anything, so a multi-match assignment or a
+ * transfer can be checked as a whole before the first row changes.
+ */
+function seatPlan_(list, matchId, teamId, code, slot, allowMove) {
+  var activeCount = 0;
+  var slotTaken = {};
+  var live = null;
+  var reusable = null;
+  for (var i = 0; i < list.length; i++) {
+    var row = list[i];
+    if (row.matchId !== matchId) continue;
+    if (row.state === 'ACTIVE') {
+      if (row.teamId === teamId) live = row;
+      if (row.room !== code) continue;
+      activeCount++;
+      slotTaken[row.slot] = row.teamId;
+    } else if (row.teamId === teamId && !reusable) {
+      reusable = row;
+    }
+  }
+
+  var wanted = Number(slot) || 0;
+  if (wanted && (wanted < 1 || wanted > MATCH_ROOM_SIZE || Math.round(wanted) !== wanted)) {
+    return { ok: false, code: 'SLOT', error: 'Choose a whole slot number from 1 to 12.' };
+  }
+
+  if (live && live.room === code && (!wanted || Number(wanted) === Number(live.slot))) {
+    return { ok: true, unchanged: true, seat: { room: code, slot: live.slot } };
+  }
+  if (live && !allowMove) {
+    return {
+      ok: false, code: 'ALREADY', already: true, transfer: true, matchId: matchId, teamId: teamId,
+      room: live.room, slot: live.slot,
+      error: 'This team is already assigned to ' + roomLabel_(live.room) + ' — Slot ' + live.slot + '.',
+      hint: 'Use Transfer to move it; the old seat stays in the history.'
+    };
+  }
+
+  /* A taken slot is reported before a full room: it is the more useful answer. */
+  if (wanted) {
+    var holder = slotTaken[wanted];
+    if (holder && holder !== teamId) {
+      return { ok: false, code: 'SLOT', error: 'Slot ' + wanted + ' is already taken in ' + roomLabel_(code) + '.' };
+    }
+  }
+
+  /* A team already seated in this room counts once, not twice. */
+  var occupied = activeCount - (live && live.room === code ? 1 : 0);
+  if (occupied >= MATCH_ROOM_SIZE) {
+    return { ok: false, code: 'FULL', error: roomLabel_(code) + ' already holds 12 teams.' };
+  }
+
+  if (!wanted) {
+    for (var s = 1; s <= MATCH_ROOM_SIZE; s++) {
+      if (!slotTaken[s] || slotTaken[s] === teamId) { wanted = s; break; }
+    }
+  }
+  if (!wanted) return { ok: false, code: 'FULL', error: roomLabel_(code) + ' has no free slot.' };
+
+  return {
+    ok: true,
+    seat: { room: code, slot: wanted },
+    live: live,
+    reusable: reusable,
+    moved: !!(live && (live.room !== code || Number(live.slot) !== Number(wanted)))
+  };
+}
+
+/** Writes a validated seat. A previous seat is withdrawn, never deleted. */
+function applySeatPlan_(plan, matchId, teamId, teamName, now, who) {
+  var sheet = matchTeamSheet_();
+  if (plan.live) sheet.getRange(plan.live.row, MATCH_TEAM_COL.STATE).setValue('WITHDRAWN');
+  var values = [matchId, teamId, teamName, plan.seat.slot, now, who, 'ACTIVE', plan.seat.room];
+  if (plan.reusable && !plan.live) {
+    sheet.getRange(plan.reusable.row, 1, 1, MATCH_TEAM_HEADERS.length).setValues([values]);
+  } else {
+    sheet.appendRow(values);
+  }
+}
+
 function adminMatchAssign_(payload, actor) {
   var matchId = normaliseMatchId_(payload.matchId);
   var teamId = cleanText_(payload.teamId);
@@ -7733,65 +9214,43 @@ function adminMatchAssign_(payload, actor) {
 
   var code = normaliseRoomCode_(payload.room || 'A');
   if (!code) return { ok: false, code: 'ROOM', error: 'Choose a room.' };
+  var openRooms = matchRoomCodes_();
+  if (openRooms.indexOf(code) === -1) {
+    return {
+      ok: false, code: 'ROOM',
+      error: roomLabel_(code) + ' is not open yet. This field only needs ' +
+        openRooms.map(function (r) { return roomLabel_(r); }).join(', ') + '.'
+    };
+  }
 
-  var sheet = matchTeamSheet_();
+  /* One call can seat the team in every configured match (the default policy:
+     same room and slot for M1-M6), or in the one match that was picked. */
+  var targets = payload.allMatches === true ? visibleMatchIds_() : [matchId];
+  if (!targets.length) return { ok: false, code: 'MATCH', error: 'Choose a match.' };
+
   var list = readMatchTeams_();
-  var existing = null;   // a withdrawn row of this team that can be reused
-  var live = null;       // this team's active seat anywhere in the match
-  var slotTaken = {};
-  var activeCount = 0;
-  for (var i = 0; i < list.length; i++) {
-    if (list[i].matchId !== matchId) continue;
-    if (list[i].state === 'ACTIVE') {
-      if (list[i].teamId === teamId) live = list[i];
-      if (list[i].room !== code) continue;
-      activeCount++;
-      slotTaken[list[i].slot] = true;
-      if (list[i].teamId === teamId) existing = list[i];
-    } else if (list[i].teamId === teamId && !existing) {
-      existing = list[i];
+  var plans = [];
+  for (var t = 0; t < targets.length; t++) {
+    var plan = seatPlan_(list, targets[t], teamId, code, payload.slot, payload.move === true);
+    if (!plan.ok) {
+      if (payload.allMatches === true) plan.error = targets[t] + ': ' + plan.error;
+      return plan;
     }
+    plans.push({ matchId: targets[t], plan: plan });
   }
-
-  /* A team plays one seat per match. A later match (another M number) is a new
-     match, so a qualified team is never blocked from the next stage. */
-  if (live) {
-    return {
-      ok: false, code: 'ALREADY', already: true, matchId: matchId, teamId: teamId,
-      room: live.room, slot: live.slot,
-      error: 'This team is already assigned to ' + roomLabel_(live.room) + ' — Slot ' + live.slot + '.'
-    };
-  }
-  if (activeCount >= MATCH_ROOM_SIZE) {
-    return { ok: false, code: 'FULL', error: 'All 12 slots in ' + roomLabel_(code) + ' are taken.' };
-  }
-
-  var requestedSlot = Number(payload.slot) || 0;
-  if (requestedSlot && (requestedSlot < 1 || requestedSlot > MATCH_ROOM_SIZE || slotTaken[requestedSlot])) {
-    return {
-      ok: false, code: 'SLOT',
-      error: requestedSlot >= 1 && requestedSlot <= MATCH_ROOM_SIZE
-        ? 'Slot ' + requestedSlot + ' is already taken in ' + roomLabel_(code) + '.'
-        : 'Choose a free slot from 1 to 12.'
-    };
-  }
-  var slot = requestedSlot;
-  if (!slot) {
-    for (var s = 1; s <= MATCH_ROOM_SIZE; s++) if (!slotTaken[s]) { slot = s; break; }
-  }
-  if (!slot) return { ok: false, code: 'FULL', error: 'All 12 slots in ' + roomLabel_(code) + ' are taken.' };
 
   var now = new Date();
   var who = actor ? actor.id : 'organiser';
-  if (existing) {
-    sheet.getRange(existing.row, 1, 1, MATCH_TEAM_HEADERS.length).setValues([[
-      matchId, teamId, record.teamName, slot, now, who, 'ACTIVE', code
-    ]]);
-  } else {
-    sheet.appendRow([matchId, teamId, record.teamName, slot, now, who, 'ACTIVE', code]);
+  var created = [];
+  for (var p = 0; p < plans.length; p++) {
+    if (plans[p].plan.unchanged) continue;
+    applySeatPlan_(plans[p].plan, plans[p].matchId, teamId, record.teamName, now, who);
+    created.push(plans[p].matchId + ' slot ' + plans[p].plan.seat.slot);
   }
 
-  orgAudit_(actor, 'match-assign', matchId + ':' + teamId, record.teamName + ' · ' + roomLabel_(code) + ' slot ' + slot, 'ok');
+  orgAudit_(actor, 'match-assign', matchId + ':' + teamId,
+    record.teamName + ' · ' + roomLabel_(code) + ' slot ' + plans[0].plan.seat.slot +
+    (created.length > 1 ? ' · ' + created.length + ' matches' : ''), 'ok');
 
   try {
     var match = null;
@@ -7806,8 +9265,10 @@ function adminMatchAssign_(payload, actor) {
   }
 
   return {
-    ok: true, matchId: matchId, teamId: teamId, room: code, slot: slot,
-    message: record.teamName + ' added to ' + matchId + ' ' + roomLabel_(code) + ' — Slot ' + slot + '.'
+    ok: true, matchId: matchId, teamId: teamId, room: code, slot: plans[0].plan.seat.slot,
+    matches: targets, seats: created,
+    message: record.teamName + ' added to ' + roomLabel_(code) + ' — Slot ' + plans[0].plan.seat.slot +
+      (created.length > 1 ? ' in ' + created.length + ' matches' : ' of ' + matchId) + '.'
   };
 }
 
@@ -7828,6 +9289,196 @@ function adminMatchUnassign_(payload, actor) {
   matchTeamSheet_().getRange(target.row, MATCH_TEAM_COL.STATE).setValue('WITHDRAWN');
   orgAudit_(actor, 'match-unassign', matchId + ':' + teamId, target.teamName + ' withdrawn from ' + roomLabel_(target.room), 'ok');
   return { ok: true, room: target.room, message: target.teamName + ' removed from ' + matchId + ' ' + roomLabel_(target.room) + '.' };
+}
+
+/**
+ * One safe room transfer. The old seat is withdrawn (never deleted or edited),
+ * a new active seat is written, and the move is audited with who, when and why.
+ * Stored results are untouched: a result already recorded in a room stays in
+ * that room, because Points and Room are copied onto the result row when it is
+ * saved.
+ */
+function adminRoomTransfer_(payload, actor) {
+  var teamId = cleanText_(payload.teamId);
+  if (!teamId) return { ok: false, code: 'TEAM', error: 'Choose a team.' };
+  var record = tournamentTeam_(teamId);
+  if (!record) return { ok: false, code: 'TEAM', error: 'That team is not in the registration sheet.' };
+
+  var reason = cleanText_(payload.reason).slice(0, 300);
+  if (reason.length < 3) {
+    return { ok: false, code: 'REASON', error: 'Write why this team is being moved. The reason is kept in the audit log.' };
+  }
+
+  var code = normaliseRoomCode_(payload.room);
+  if (!code) return { ok: false, code: 'ROOM', error: 'Choose the destination room.' };
+  var openRooms = matchRoomCodes_();
+  if (openRooms.indexOf(code) === -1) {
+    return { ok: false, code: 'ROOM', error: roomLabel_(code) + ' is not open in this tournament.' };
+  }
+
+  var list = readMatchTeams_();
+  var targets = [];
+  var fromRooms = {};
+  if (payload.allMatches === true) {
+    for (var i = 0; i < list.length; i++) {
+      if (list[i].teamId !== teamId || list[i].state !== 'ACTIVE') continue;
+      if (targets.indexOf(list[i].matchId) === -1) targets.push(list[i].matchId);
+      fromRooms[list[i].room] = true;
+    }
+    if (!targets.length) {
+      return { ok: false, code: 'NOSOURCE', error: 'This team has no seat to move. Assign it first.' };
+    }
+    targets.sort();
+  } else {
+    var matchId = normaliseMatchId_(payload.matchId);
+    if (!matchId) return { ok: false, code: 'MATCH', error: 'Choose a match.' };
+    targets = [matchId];
+    for (var s = 0; s < list.length; s++) {
+      if (list[s].matchId === matchId && list[s].teamId === teamId && list[s].state === 'ACTIVE') {
+        fromRooms[list[s].room] = true;
+      }
+    }
+  }
+
+  var plans = [];
+  for (var t = 0; t < targets.length; t++) {
+    var plan = seatPlan_(list, targets[t], teamId, code, payload.slot, true);
+    if (!plan.ok) {
+      plan.error = targets[t] + ': ' + plan.error;
+      return plan;
+    }
+    if (!plan.live) {
+      return {
+        ok: false, code: 'NOSOURCE',
+        error: targets[t] + ': this team has no seat there to move. Assign it first.'
+      };
+    }
+    plans.push({ matchId: targets[t], plan: plan });
+  }
+
+  var now = new Date();
+  var who = actor ? actor.id : 'organiser';
+  var from = Object.keys(fromRooms).sort().join('');
+  for (var p = 0; p < plans.length; p++) {
+    applySeatPlan_(plans[p].plan, plans[p].matchId, teamId, record.teamName, now, who);
+  }
+
+  orgAudit_(actor, 'room-transfer', teamId + ':' + plans.map(function (item) { return item.matchId; }).join(','),
+    record.teamName + ' · ' + (from || '?') + ' -> ' + code + ' slot ' + plans[0].plan.seat.slot +
+    ' · ' + reason, 'ok');
+
+  return {
+    ok: true, teamId: teamId, from: from, room: code, slot: plans[0].plan.seat.slot,
+    matches: targets,
+    message: record.teamName + ' moved to ' + roomLabel_(code) + ' — Slot ' +
+      plans[0].plan.seat.slot + '. The previous seat stays in the assignment history.'
+  };
+}
+
+/**
+ * Fills every empty seat from the approved team list, in name order: Room A from
+ * slot 1, then Room B, and so on. It never moves a team that already has a seat
+ * and never fills a room beyond 12. The allocation is chosen once and copied to
+ * every configured match, so a team keeps the same room and slot for M1-M6.
+ */
+function adminRoomAutoAssign_(payload, actor) {
+  var allMatches = payload.allMatches !== false;
+  var targets = allMatches ? visibleMatchIds_() : [normaliseMatchId_(payload.matchId)];
+  if (!targets.length || !targets[0]) return { ok: false, code: 'MATCH', error: 'Choose a match.' };
+
+  var teams = adminTeams_().teams.filter(function (team) { return team.status === 'APPROVED'; });
+  if (!teams.length) return { ok: false, code: 'EMPTY', error: 'There is no approved team to seat yet.' };
+  teams.sort(function (a, b) { return a.teamName.localeCompare(b.teamName); });
+
+  var list = readMatchTeams_();
+  var rooms = matchRoomCodes_();
+  var first = targets[0];
+  var occupancy = {};
+  var seated = {};
+  for (var r = 0; r < rooms.length; r++) occupancy[rooms[r]] = { count: 0, slots: {} };
+  for (var i = 0; i < list.length; i++) {
+    if (list[i].matchId !== first || list[i].state !== 'ACTIVE') continue;
+    if (!occupancy[list[i].room]) occupancy[list[i].room] = { count: 0, slots: {} };
+    occupancy[list[i].room].count++;
+    occupancy[list[i].room].slots[list[i].slot] = true;
+    seated[list[i].teamId] = true;
+  }
+
+  /* Seats that already exist in the first match are part of the plan, so
+     "copy to every match" still works when the first match is already full. */
+  var existingSeats = [];
+  for (var e = 0; e < list.length; e++) {
+    if (list[e].matchId !== first || list[e].state !== 'ACTIVE') continue;
+    existingSeats.push({ teamId: list[e].teamId, teamName: list[e].teamName, room: list[e].room, slot: list[e].slot });
+  }
+
+  var allocation = [];
+  var full = 0;
+  for (var t = 0; t < teams.length; t++) {
+    if (seated[teams[t].id]) continue;
+    var placed = null;
+    for (var c = 0; c < rooms.length && !placed; c++) {
+      var roomState = occupancy[rooms[c]];
+      if (!roomState || roomState.count >= MATCH_ROOM_SIZE) continue;
+      for (var slot = 1; slot <= MATCH_ROOM_SIZE; slot++) {
+        if (roomState.slots[slot]) continue;
+        placed = { room: rooms[c], slot: slot };
+        break;
+      }
+    }
+    if (!placed) { full++; continue; }
+    occupancy[placed.room].count++;
+    occupancy[placed.room].slots[placed.slot] = true;
+    allocation.push({ teamId: teams[t].id, teamName: teams[t].teamName, room: placed.room, slot: placed.slot });
+  }
+
+  var copySeats = existingSeats.concat(allocation);
+  if (!allocation.length && (targets.length === 1 || !copySeats.length)) {
+    return { ok: false, code: 'EMPTY', error: 'Every approved team already has a seat in ' + first + '.' };
+  }
+
+  var now = new Date();
+  var who = actor ? actor.id : 'organiser';
+  var copied = 0;
+  var conflicts = [];
+  for (var a = 0; a < allocation.length; a++) {
+    var seat = allocation[a];
+    applySeatPlan_({ seat: { room: seat.room, slot: seat.slot } }, first, seat.teamId, seat.teamName, now, who);
+  }
+  /* The chosen room and slot are copied to every other configured match, so a
+     team keeps the same seat from M1 to M6. A taken seat is reported, never
+     silently reassigned. */
+  for (var cp = 0; cp < copySeats.length && targets.length > 1; cp++) {
+    var copy = copySeats[cp];
+    for (var m = 1; m < targets.length; m++) {
+      var plan = seatPlan_(list, targets[m], copy.teamId, copy.room, copy.slot, false);
+      if (!plan.ok) { conflicts.push(targets[m] + ' ' + roomLabel_(copy.room) + ' slot ' + copy.slot + ': ' + plan.error); continue; }
+      if (plan.unchanged) continue;
+      applySeatPlan_(plan, targets[m], copy.teamId, copy.teamName, now, who);
+      copied++;
+    }
+  }
+
+  orgAudit_(actor, 'room-auto-assign', first + ':' + allocation.length,
+    allocation.length + ' team(s) seated across ' + rooms.length + ' room(s)' +
+    (copied ? ' · copied to ' + targets.length + ' match(es)' : ''), 'ok');
+
+  var counts = {};
+  for (var q = 0; q < rooms.length; q++) counts[rooms[q]] = occupancy[rooms[q]] ? occupancy[rooms[q]].count : 0;
+
+  return {
+    ok: true,
+    seated: allocation.length,
+    unseated: full,
+    rooms: rooms,
+    counts: counts,
+    matches: targets,
+    copied: copied,
+    conflicts: conflicts,
+    message: allocation.length + ' team(s) seated' +
+      (full ? ', ' + full + ' still waiting for a free slot' : '') +
+      (conflicts.length ? '. ' + conflicts.length + ' match seat(s) were already taken.' : '.')
+  };
 }
 
 function adminResultSave_(payload, actor) {
@@ -7882,6 +9533,20 @@ function adminResultSave_(payload, actor) {
   var row = [matchId, teamId, record.teamName, placement, kills, placementPoints, killPoints, total, 'DRAFT', notes, now, who, '', code];
 
   if (existing) {
+    if (Number(existing.placement) !== placement || Number(existing.kills) !== kills) {
+      writeResultHistory_({
+        matchId: matchId, room: code, teamId: teamId, teamName: record.teamName,
+        oldPlacement: existing.placement, oldKills: existing.kills,
+        oldPlacementPoints: existing.placementPoints, oldKillPoints: existing.killPoints,
+        oldTotal: Math.round(((Number(existing.placementPoints) || 0) +
+          (Number(existing.killPoints) || 0)) * 100) / 100,
+        oldStatus: existing.status,
+        newPlacement: placement, newKills: kills,
+        newPlacementPoints: placementPoints, newKillPoints: killPoints,
+        newTotal: total, newStatus: 'DRAFT',
+        reason: cleanText_(payload.reason).slice(0, 300)
+      }, actor);
+    }
     resultSheet_().getRange(existing.row, 1, 1, RESULT_HEADERS.length).setValues([row]);
   } else {
     resultSheet_().appendRow(row);
@@ -8006,7 +9671,14 @@ function publicSchedule_() {
       }
       /* The only place a password can reach the browser: the room's own release
          time has passed. Being "Scheduled" is never enough. */
-      var released = !!(room && room.roomReleased) && match.status !== 'CANCELLED';
+      var effective = roomScheduleFor_(room, match);
+      var publishedHere = 0;
+      for (var pr = 0; pr < results.length; pr++) {
+        if (results[pr].matchId !== match.id) continue;
+        if ((results[pr].room || 'A') !== codes[c]) continue;
+        if (results[pr].status === 'PUBLISHED') publishedHere++;
+      }
+      var released = !!(room && room.roomReleased) && effective.status !== 'CANCELLED';
       publicRooms.push({
         room: codes[c],
         label: roomLabel_(codes[c]),
@@ -8016,7 +9688,13 @@ function publicSchedule_() {
         password: released ? room.roomPassword : '',
         releasedAt: released ? room.releaseAt : '',
         releaseAt: room ? room.releaseLabel : '',
-        releaseAtIso: room ? room.releaseAt : ''
+        releaseAtIso: room ? room.releaseAt : '',
+        // Room-scoped schedule: each room can play its own map and time.
+        map: effective.map,
+        scheduledAt: effective.scheduledAt,
+        scheduledLabel: effective.scheduledLabel,
+        status: effective.status,
+        publishedCount: publishedHere
       });
     }
 
@@ -8061,6 +9739,7 @@ function publicResults_() {
         kills: results[i].kills,
         placementPoints: results[i].placementPoints,
         killPoints: results[i].killPoints,
+        penaltyPoints: results[i].penaltyPoints || 0,
         total: results[i].total,
         publishedAt: results[i].publishedAt
       });
@@ -8112,13 +9791,23 @@ function publicResults_() {
       matchCountForStage_(MATCH_STAGES[s]));
   }
 
+  var rooms = matchRoomCodes_();
+  var qualifiers = qualifierState_();
   return {
     ok: true,
     results: ranked,
     roomBoards: roomBoards,
     matchBoards: matchBoards,
     stageBoards: stageBoards,
-    leaderboard: leaderboard_(results, true),
+    // One cumulative table per room, and one combined table across all rooms.
+    roomOveralls: roomBoardsByStage_(MATCH_STAGES, rooms, matches, results),
+    overallBoard: leaderboard_(results, true, matches, assignments),
+    leaderboard: leaderboard_(results, true, matches, assignments),
+    rooms: rooms,
+    // The selection itself stays private until the organiser publishes it.
+    qualifiers: qualifiers.confirmed
+      ? qualifierPayload_(true)
+      : { confirmed: false, published: false, selected: [], limit: qualifiers.limit },
     tieBreakers: tie,
     generatedAt: new Date().toISOString()
   };

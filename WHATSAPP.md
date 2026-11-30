@@ -95,11 +95,11 @@ Property (`whatsapp_tpl_approved`, `whatsapp_tpl_rejected`,
 
 | Purpose | Default name | Body to submit | Variables |
 | --- | --- | --- | --- |
-| Approved | `qqsgp_team_approved` | Hello {{1}}! Your team {{2}} has been approved for the QQSGP Free Fire Championship. Registration ID: {{3}}. Watch for match schedules and reporting instructions. — QQSGP Tournament Organizers | name, team, id |
-| Waitlisted | `qqsgp_team_waitlisted` | Hello {{1}}! Your team {{2}} has been placed on the waiting list for the QQSGP Free Fire Championship. Registration ID: {{3}}. We will notify you if your registration status changes. — QQSGP Tournament Organizers | name, team, id |
-| Rejected | `qqsgp_team_rejected` | Hello {{1}}. The registration status of your team {{2}} for the QQSGP Free Fire Championship has been updated. Registration ID: {{3}}. Please contact the tournament organizers if you need clarification. — QQSGP Tournament Organizers | name, team, id |
-| Announcement | `qqsgp_announcement` | Hello {{1}}! An important QQSGP Free Fire Championship announcement for your team {{2}}: {{3}}. Please follow the official tournament instructions. — QQSGP Tournament Organizers | name, team, message |
-| Entry received (optional) | `qqsgp_registration_received` | Hello {{1}}! Your team {{2}} is registered for the QQSGP Free Fire Championship. Registration ID: {{3}}. We will message you once the organizers review it. — QQSGP Tournament Organizers | name, team, id |
+| Approved | `qqsgp_team_approved` | Hello {{1}}! Your team {{2}} has been approved for the QQGPT Free Fire Championship. Registration ID: {{3}}. Watch for match schedules and reporting instructions. — QQGPT Tournament Organizers | name, team, id |
+| Waitlisted | `qqsgp_team_waitlisted` | Hello {{1}}! Your team {{2}} has been placed on the waiting list for the QQGPT Free Fire Championship. Registration ID: {{3}}. We will notify you if your registration status changes. — QQGPT Tournament Organizers | name, team, id |
+| Rejected | `qqsgp_team_rejected` | Hello {{1}}. The registration status of your team {{2}} for the QQGPT Free Fire Championship has been updated. Registration ID: {{3}}. Please contact the tournament organizers if you need clarification. — QQGPT Tournament Organizers | name, team, id |
+| Announcement | `qqsgp_announcement` | Hello {{1}}! An important QQGPT Free Fire Championship announcement for your team {{2}}: {{3}}. Please follow the official tournament instructions. — QQGPT Tournament Organizers | name, team, message |
+| Entry received (optional) | `qqsgp_registration_received` | Hello {{1}}! Your team {{2}} is registered for the QQGPT Free Fire Championship. Registration ID: {{3}}. We will message you once the organizers review it. — QQGPT Tournament Organizers | name, team, id |
 
 The variable order in the table is the order the code sends. If you change a
 template, change its placeholder count to match — otherwise Meta rejects the

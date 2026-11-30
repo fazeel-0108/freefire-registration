@@ -4,17 +4,17 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="description" content="Quli Qutub Shah Government Polytechnic Free Fire Tournament registration">
-  <title>Free Fire Tournament | QQSGP</title>
+  <title>Free Fire Tournament | QQGPT</title>
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://fonts.googleapis.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; connect-src 'self' https://script.google.com https://script.googleusercontent.com https://*.googleusercontent.com; form-action 'self' https://script.google.com; frame-src 'self' https://script.google.com;">
   <meta name="robots" content="noindex, nofollow">
   <meta name="googlebot" content="noindex">
-  <meta property="og:title" content="Free Fire Tournament Registration | QQSGP">
-  <meta property="og:description" content="Register your squad for the QQSGP Free Fire College Cup tournament.">
+  <meta property="og:title" content="Free Fire Tournament Registration | QQGPT">
+  <meta property="og:description" content="Register your squad for the QQGPT Free Fire College Cup tournament.">
   <meta property="og:type" content="website">
   <meta property="og:locale" content="en_IN">
   <meta name="twitter:card" content="summary">
-  <meta name="twitter:title" content="Free Fire Tournament | QQSGP">
-  <meta name="twitter:description" content="Register your squad for the QQSGP Free Fire College Cup tournament.">
+  <meta name="twitter:title" content="Free Fire Tournament | QQGPT">
+  <meta name="twitter:description" content="Register your squad for the QQGPT Free Fire College Cup tournament.">
   <link rel="icon" type="image/png" href="favicon.png">
   <link rel="apple-touch-icon" href="favicon.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -33,7 +33,7 @@
              alt="Quli Qutub Shah Government Polytechnic emblem">
       </div>
       <div>
-        <strong>QQSGP</strong>
+        <strong>QQGPT</strong>
         <span>Computer Science Engineering</span>
       </div>
     </div>
@@ -113,17 +113,34 @@
         <div><p>PUBLISHED STANDINGS</p><h2 id="resultsTitle">Leaderboard</h2></div>
       </div>
       <p class="public-board-lead">Only results approved and published by the organisers are shown. Draft scores stay private.</p>
-      <div class="table-wrap public-table">
-        <table>
-          <thead><tr><th>#</th><th>Team</th><th>Booyah</th><th>Matches</th><th>Position</th><th>Eliminations</th><th>Points</th></tr></thead>
-          <tbody id="publicLeaderboard"><tr><td colspan="7">Loading standings…</td></tr></tbody>
-        </table>
+      <div class="public-qualifiers" id="publicQualifiers" hidden aria-live="polite"></div>
+
+      <div class="board-tabs" role="tablist" aria-label="Leaderboard view">
+        <button class="board-tab is-active" type="button" role="tab" aria-selected="true" data-board-tab="standings">Overall standings</button>
+        <button class="board-tab" type="button" role="tab" aria-selected="false" data-board-tab="rooms">Room standings</button>
+        <button class="board-tab" type="button" role="tab" aria-selected="false" data-board-tab="stages">Stage standings</button>
+        <button class="board-tab" type="button" role="tab" aria-selected="false" data-board-tab="matches">Match results</button>
       </div>
-      <div class="table-wrap public-table">
-        <table>
-          <thead><tr><th>#</th><th>Match</th><th>Team</th><th>Position</th><th>Eliminations</th><th>Points</th></tr></thead>
-          <tbody id="publicResultRows"><tr><td colspan="6">No published match results yet.</td></tr></tbody>
-        </table>
+      <div role="tabpanel" data-board-panel="standings">
+        <p class="board-caption">Every room added together, from the published matches only.</p>
+        <div class="table-wrap public-table">
+          <table>
+            <thead id="publicOverallHead"><tr><th>#</th><th>Team</th><th>Room</th><th>Slot</th><th>Played</th><th>Kills</th><th>Penalty</th><th>Points</th></tr></thead>
+            <tbody id="publicLeaderboard"><tr><td colspan="8">Loading standings…</td></tr></tbody>
+          </table>
+        </div>
+      </div>
+      <div role="tabpanel" data-board-panel="rooms" hidden>
+        <p class="board-caption">Each room is scored on its own. An unplayed match stays empty, never zero.</p>
+        <div id="publicRoomOveralls"><p class="board-empty">No published room standings yet.</p></div>
+      </div>
+      <div role="tabpanel" data-board-panel="stages" hidden>
+        <p class="board-caption">Overall standings for each stage. A cancelled match never blocks a stage from being final.</p>
+        <div id="publicStageBoards"><p class="board-empty">No published stage standings yet.</p></div>
+      </div>
+      <div role="tabpanel" data-board-panel="matches" hidden>
+        <p class="board-caption">Each match is published on its own. A team's points here add up in the overall standings.</p>
+        <div id="publicMatchResults"><p class="board-empty">No published match results yet.</p></div>
       </div>
     </section>
 
@@ -133,7 +150,7 @@
         <p class="eyebrow">THE TOURNAMENT</p>
         <h2 id="aboutTitle">Built for campus squads, run like a real event.</h2>
         <p>
-          The QQSGP Free Fire Championship is organised by the Computer Science
+          The QQGPT Free Fire Championship is organised by the Computer Science
           Engineering department of Quli Qutub Shah Government Polytechnic. Squads
           from every department register here, the organizers review each entry, and
           room details reach the team leader on WhatsApp.
@@ -319,6 +336,18 @@
           </span>
         </label>
 
+        <!-- Mandatory. Unchecked by default, and checked again on the server:
+             a registration without it is refused, not just held back here. -->
+        <label class="consent consent-rules">
+          <input id="rulesAccepted" type="checkbox">
+          <span>
+            I have read and agree to follow the
+            <a href="rules.html" target="_blank" rel="noopener">QQGPT Free Fire Tournament Game Rules and College Event Conduct Rules</a>.
+            I confirm that the registered player details are correct and understand
+            that unapproved player changes and misconduct may result in penalties.
+          </span>
+        </label>
+
         <div class="submit-row">
           <div>
             <span class="secure-dot"></span>
@@ -390,7 +419,7 @@
             </svg>
           </div>
 
-          <p class="success-eyebrow">QQSGP · TOURNAMENT REGISTRATION</p>
+          <p class="success-eyebrow">QQGPT · TOURNAMENT REGISTRATION</p>
 
           <h2 id="successTitle">Registration Submitted!</h2>
 
