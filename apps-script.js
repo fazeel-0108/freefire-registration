@@ -1138,6 +1138,21 @@ function notifyOrganizer_(registration, rowNumber) {
    LIVE COUNTERS
    ================================================================ */
 
+/**
+ * A registration is a row that names at least one player. A row with a team
+ * name but no player columns (an abandoned attempt, or a placeholder a test
+ * batch left behind) is kept in the sheet for the organiser, but it is not a
+ * team that can play: it must never appear in the public counters, and the
+ * slots-left figure built on them must not shrink because of it.
+ */
+function rowHasPlayers_(row, width) {
+  for (var n = 0; n < NAME_COLUMNS.length; n++) {
+    var column = NAME_COLUMNS[n];
+    if (column <= width && cleanText_(row[column - 1]) !== '') return true;
+  }
+  return false;
+}
+
 function collectStats_(sheet) {
   var rows = countTeams_(sheet);
   var teams = 0;
@@ -1156,6 +1171,10 @@ function collectStats_(sheet) {
       // A rejected team keeps its row as evidence but must not inflate the
       // public board, so it is excluded here and only counted for the organiser.
       if (normaliseStatus_(row[COL.STATUS - 1]) === 'REJECTED') continue;
+
+      // A placeholder row (no player names at all) is not a team. It stays in
+      // the sheet, but it is left out of the public count.
+      if (!rowHasPlayers_(row, width)) continue;
 
       teams++;
 

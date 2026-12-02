@@ -124,18 +124,29 @@ if (statsSection) {
 
 function renderStats(data) {
   statsSection.classList.remove("is-offline");
-  countUp(statTeams, data.teams);
-  countUp(statPlayers, data.players);
+
+  /* A team is a registration with at least one named player. A field of
+     placeholder rows (a test batch, or an abandoned draft) reports teams with
+     no players at all; the strip shows 0 rather than a count that cannot play.
+     The backend applies the same rule, so this only guards a deployment that
+     is older than the page. */
+  const placeholderOnly = Number(data.teams) > 0 && !(Number(data.players) > 0);
+  const teams = placeholderOnly ? 0 : Number(data.teams) || 0;
+  const players = placeholderOnly ? 0 : Number(data.players) || 0;
+  const capacity = Number(data.capacity) || 0;
+  const slotsLeft = capacity > 0 ? Math.max(capacity - teams, 0) : data.slotsLeft;
+
+  countUp(statTeams, teams);
+  countUp(statPlayers, players);
 
   if (statTeamsNote) {
-    const hasCapacity = typeof data.capacity === "number" && data.capacity > 0 &&
-                        typeof data.slotsLeft === "number";
+    const hasCapacity = capacity > 0 && typeof slotsLeft === "number";
     statTeamsNote.textContent = hasCapacity
-      ? data.slotsLeft + " slot" + (data.slotsLeft === 1 ? "" : "s") + " left of " + data.capacity
+      ? slotsLeft + " slot" + (slotsLeft === 1 ? "" : "s") + " left of " + capacity
       : STAT_TEAMS_NOTE;
   }
 
-  renderRegStatus(data);
+  renderRegStatus(Object.assign({}, data, { slotsLeft: slotsLeft }));
 }
 
 /*

@@ -3062,12 +3062,25 @@ if (!approvedTeam) {
 }
 check('an approved team is available for match assignment', !!approvedTeam, JSON.stringify(approvedTeam));
 
+/* The match is scheduled a few days ahead in IST wall-clock time. A fixed date
+   becomes a released match the day after it passes, which made the "withheld
+   before release" check below fail for a reason that has nothing to do with
+   the code under test. */
+function istWallClock(daysAhead, hour, minute) {
+  const day = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit'
+  }).format(new Date(Date.now() + daysAhead * 86400000));
+  return day + 'T' + String(hour).padStart(2, '0') + ':' + String(minute).padStart(2, '0');
+}
+const scheduledAtFuture = istWallClock(3, 18, 30);
+const releaseAtFuture = istWallClock(3, 18, 0);
+
 const matchSaved = adminCall({
   action: 'match-save', session: superSession, matchId: 'M1', map: 'Bermuda',
   stage: 'QUALIFIER', roomLabel: 'Room A',
-  scheduledAt: '2026-12-01T18:30', status: 'SCHEDULED',
+  scheduledAt: scheduledAtFuture, status: 'SCHEDULED',
   roomId: 'ROOM-1', roomPassword: 'secret-pass',
-  releaseAt: '2026-12-01T18:00', notes: 'Test lobby'
+  releaseAt: releaseAtFuture, notes: 'Test lobby'
 });
 check('an organiser can schedule a match and its room', matchSaved.ok === true && matchSaved.match.id === 'M1', JSON.stringify(matchSaved));
 check('a 12-team room keeps its stage and room label',
@@ -3077,7 +3090,7 @@ check('the public schedule carries the stage and room label',
   sandbox.publicSchedule_().matches[0].stage === 'QUALIFIER' && sandbox.publicSchedule_().matches[0].roomLabel === 'Room A',
   JSON.stringify(sandbox.publicSchedule_().matches[0]));
 check('the schedule notification is recorded once',
-  (sandbox.adminTournament_().matches[0].scheduledAt || '').indexOf('2026-12-01') === 0);
+  (sandbox.adminTournament_().matches[0].scheduledAt || '').indexOf(scheduledAtFuture.slice(0, 10)) === 0);
 check('scheduled times are labelled as IST',
   / IST$/.test(matchSaved.match.scheduledLabel), matchSaved.match.scheduledLabel);
 check('the default tie-breakers are total, kills, best placement',
@@ -4404,6 +4417,46 @@ check('the remaining count matches the registrations left',
   removed52.remaining + ' vs ' + sandbox.readRecords_(sandbox.adminSheet_()).length);
 
 adminCall({ action: 'settings-set', session: superSession, fee: sandbox.entryFee_(), maxTeams: 60 });
+
+adminCall({ action: 'settings-set', session: superSession, fee: sandbox.entryFee_(), maxTeams: 60 });
+
+console.log('\n53. placeholder rows never inflate the public counters');
+
+/* A test batch can leave rows with a team name and no players behind. They are
+   not teams that can play, so the public strip must not count them — and the
+   slots-left figure must not shrink because of them. */
+cacheStore.clear();
+const before53 = stats();
+const placeholderRow53 = sheet.getLastRow() + 1;
+sheet.appendRow(['', 'ZZ PLACEHOLDER ONLY', '', '', '', '', '', '', '', '']);
+cacheStore.clear();
+const withPlaceholder53 = stats();
+check('a row with no player names is not counted as a team',
+  withPlaceholder53.teams === before53.teams,
+  withPlaceholder53.teams + ' vs ' + before53.teams);
+check('a row with no player names adds no players',
+  withPlaceholder53.players === before53.players,
+  withPlaceholder53.players + ' vs ' + before53.players);
+check('a placeholder does not use up a slot',
+  withPlaceholder53.slotsLeft === before53.slotsLeft,
+  withPlaceholder53.slotsLeft + ' vs ' + before53.slotsLeft);
+check('the detailed department count ignores the placeholder',
+  JSON.stringify(withPlaceholder53.byDepartment) === JSON.stringify(before53.byDepartment),
+  JSON.stringify(withPlaceholder53.byDepartment));
+
+sheet.deleteRow(placeholderRow53);
+cacheStore.clear();
+const after53 = stats();
+check('removing the placeholder leaves the counters unchanged',
+  after53.teams === before53.teams && after53.players === before53.players);
+adminCall({ action: 'settings-set', session: superSession, fee: sandbox.entryFee_(), maxTeams: 90 });
+check('a genuine registration still counts after the placeholder is removed',
+  registerTeam('ZZ Genuine After Placeholder').ok === true);
+cacheStore.clear();
+const genuine53 = stats();
+check('the genuine team is counted with its players',
+  genuine53.teams === before53.teams + 1 && genuine53.players === before53.players + 4,
+  JSON.stringify({ teams: genuine53.teams, players: genuine53.players }));
 
 adminCall({ action: 'settings-set', session: superSession, fee: sandbox.entryFee_(), maxTeams: 60 });
 

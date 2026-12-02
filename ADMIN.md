@@ -257,7 +257,9 @@ The tournament board is organised around rooms, not matches.
   penalty is kept and reported; a removed team's seats become `WITHDRAWN`
   rather than disappearing, and every deletion is audited with the deleted Team
   ID. Only the registration row is removed — results, penalties and history are
-  never touched.
+  never touched. A row with a team name but no player names is a placeholder,
+  not a team: the public counters ignore it, so a leftover test batch cannot
+  show up on the website even before it is removed.
 - **Scrolling** — every save and every background refresh re-renders in place.
   No section is reloaded, nothing calls `scrollIntoView` unless you press *Edit*,
   and the scroll position is re-asserted after the render, so saving an
