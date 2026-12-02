@@ -7127,14 +7127,22 @@ function maxTeams_() {
   return Number(CONFIG.MAX_TEAMS) > 0 ? Math.round(Number(CONFIG.MAX_TEAMS)) : 0;
 }
 
-/** Rejected rows stay as evidence but never consume a tournament slot. */
+/**
+ * Rejected rows stay as evidence but never consume a tournament slot, and
+ * neither does a placeholder row with no players: the slots-left figure the
+ * website reports is built from the same count, so a leftover test batch can
+ * never close registration on a genuine team.
+ */
 function activeTeamCount_(sheet) {
   var rows = countTeams_(sheet);
   if (rows === 0) return 0;
-  var values = sheet.getRange(2, COL.STATUS, rows, 1).getValues();
+  var width = Math.min(HEADERS.length, sheet.getMaxColumns());
+  var values = sheet.getRange(2, 1, rows, width).getValues();
   var active = 0;
   for (var i = 0; i < values.length; i++) {
-    if (normaliseStatus_(values[i][0]) !== 'REJECTED') active++;
+    if (normaliseStatus_(values[i][COL.STATUS - 1]) === 'REJECTED') continue;
+    if (!rowHasPlayers_(values[i], width)) continue;
+    active++;
   }
   return active;
 }

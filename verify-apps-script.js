@@ -4443,6 +4443,9 @@ check('a placeholder does not use up a slot',
 check('the detailed department count ignores the placeholder',
   JSON.stringify(withPlaceholder53.byDepartment) === JSON.stringify(before53.byDepartment),
   JSON.stringify(withPlaceholder53.byDepartment));
+check('a placeholder does not consume the registration cap',
+  sandbox.activeTeamCount_(sheet) === before53.teams,
+  sandbox.activeTeamCount_(sheet) + ' vs ' + before53.teams);
 
 sheet.deleteRow(placeholderRow53);
 cacheStore.clear();
