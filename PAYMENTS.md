@@ -363,3 +363,43 @@ read correctly in the dashboard and in an export.
   the organiser's action, not something this repository can do.
 
 `backup/` is git-ignored: it is a local safety net, not a published artifact.
+
+---
+
+## 6. Go-live runbook — 2 December 2026
+
+Order matters: each step is verifiable before the next one. Nothing below is
+performed by the code in this repository on its own, and online payment stays
+`online:false` until step 5 succeeds.
+
+1. **Licence.** Ask the YouPI maintainers for written permission to run it for
+   this event (the repo has no `LICENSE` and is marked Commercial/private).
+2. **Host.** One always-on Node ≥ 24 process with a persistent disk and a public
+   HTTPS origin (YouPI cannot run on GitHub Pages or Apps Script).
+   `npm install && npm start`, then `GET /health` must answer
+   `200 {"status":"UP"}`.
+3. **Merchant + receiving account.** Create the merchant in YouPI's own admin,
+   note its UUID and key, and keep the receiving UPI account consistent with
+   what the college allows. The key is a secret: it goes into Script Properties
+   only, never into a file, a screenshot or chat.
+4. **Observation channel.** Run the Android bank-SMS observer APK on the phone
+   holding the receiving SIM (and/or the Gmail OAuth poller). Without an
+   observer, YouPI can never reach `RECONCILED`, so no team can be registered
+   by an online payment.
+5. **Script Properties** in the production Apps Script project:
+   `youpi_base_url`, `youpi_merchant_id`, `youpi_merchant_key` (optionally
+   `youpi_min_verification_level`, default 2) and, to turn it on explicitly,
+   `payment_mode=youpi`. Then **Deploy → Manage deployments → edit → New
+   version** on the *same* deployment, so `script.js` keeps its URL.
+   Check: `?action=config` must answer `online:true`, `provider:"YOUPI"`,
+   `hosted:true`, `minVerification:2` — and must not contain the key.
+6. **One ₹1 run, before the event price.** Register a throwaway team, choose
+   online, pay ₹1 with a real UPI account, and watch: the draft moves
+   `OPEN → OBSERVED → FINALISED`, the row appears once with method `ONLINE`,
+   status `PAID`, the session id and the verification level, and the audit log
+   holds `payment-observed`, `payment-verified` and `registration-created`.
+   Replaying `?action=paystatus` and the webhook must add no second row.
+7. **Only then** set the fee back to ₹100 and announce online payment. If any
+   step fails, remove `payment_mode=youpi` (or the merchant properties): the
+   page falls back to manual UPI/cash with no code change, and no payment is
+   recorded from an unverified answer.

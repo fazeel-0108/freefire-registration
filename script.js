@@ -899,31 +899,19 @@ form.addEventListener("submit", async (event) => {
   }
 
 
-  // The confirmation tick used to be enforced by the browser's own "required"
-  // bubble — the one message on this form whose wording we do not control. The
-  // rule lives here now, so it still gates the submission and reads properly.
-  const consent = document.getElementById("confirm");
-  if (consent && !consent.checked) {
-    alert("Please tick the confirmation box to confirm your team details are correct.");
-    consent.focus();
-    return;
-  }
-
-  // The tournament rules are mandatory: no entry without accepting them. The
-  // backend enforces the same rule, so bypassing this page changes nothing.
+  // The single confirmation checkbox gates the submission. It covers the
+  // player details, the rules and the penalty for unauthorised changes, and it
+  // is deliberately not enforced by the browser's own "required" bubble — the
+  // one message on this form whose wording we do not control.
   const rulesBox = document.getElementById("rulesAccepted");
-  if (rulesBox && !rulesBox.checked) {
-    alert("Please read and accept the tournament game rules and the college event conduct rules before submitting.");
-    rulesBox.focus();
+  if (!rulesBox || !rulesBox.checked) {
+    alert("Please tick the confirmation box to confirm your player details and accept the tournament game rules and the college event conduct rules.");
+    if (rulesBox) rulesBox.focus();
     return;
   }
 
-  // Optional WhatsApp opt-in. Only a ticked box counts, and the server stores
-  // the value with a timestamp so an organiser can prove when it was given.
-  // It is deliberately separate from accepting the rules.
-  const consentBox = document.getElementById("whatsappConsent");
-  const whatsappConsent = !!(consentBox && consentBox.checked);
-
+  // Nothing here is WhatsApp consent. The form no longer asks for it, so the
+  // payload carries no consent field at all and the server records NO.
   const data = {
     submittedAt: new Date().toISOString(),
     teamName,
@@ -932,8 +920,6 @@ form.addEventListener("submit", async (event) => {
     leaderName: members[0].name,
     leaderWhatsApp: members[0].whatsapp,
     rulesAccepted: true,
-    whatsappConsent,
-    consentAt: whatsappConsent ? new Date().toISOString() : "",
     members
   };
 

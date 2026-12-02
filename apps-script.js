@@ -667,15 +667,11 @@ function validateRegistration_(payload) {
     members.push({ name: name, whatsapp: whatsapp });
   }
 
-  // --- WhatsApp consent -------------------------------------------------
-  // Optional and opt-in. Only a literal true counts, so a missing field, a
-  // string "true" from a hand-made request, or an unchecked box are all NO.
-  // The timestamp is kept so an organiser can show when consent was given.
-  var consent = payload.whatsappConsent === true;
-
-  // --- Mandatory rules acceptance --------------------------------------
-  // Only a literal true counts; this is checked here, on the server, not just
-  // in the browser. WhatsApp consent stays a separate, optional choice.
+  // --- Mandatory confirmation ------------------------------------------
+  // The form has one checkbox: it confirms the player details, the game and
+  // conduct rules, and the penalty for unauthorised changes. Only a literal
+  // true counts, and it is checked here, on the server, not just in the
+  // browser.
   if (payload.rulesAccepted !== true) {
     return {
       ok: false,
@@ -697,8 +693,13 @@ function validateRegistration_(payload) {
       teamName: teamName,
       department: department,
       members: members,
-      whatsappConsent: consent,
-      consentAt: consent ? new Date() : '',
+      // That checkbox grants nothing beyond the confirmation above, so it is
+      // never read as WhatsApp consent. A new row records NO, and a
+      // payload field claiming consent cannot change that: organiser-triggered
+      // messages only reach a team whose consent is already recorded on its row
+      // (given separately, as older rows did).
+      whatsappConsent: false,
+      consentAt: '',
       rulesAccepted: true,
       rulesAcceptedAt: new Date(),
       rulesVersion: String(rulesVersion_()),
@@ -3056,7 +3057,10 @@ function saveEntryFee_(fee, actor) {
 }
 
 function publicConfig_() {
-  var manual = manualPaymentMode_();
+  // A forced gateway mode with no merchant properties is a misconfiguration,
+  // not a reason to leave a team with no way to pay: fall back to the manual
+  // path so manual UPI and cash stay available.
+  var manual = manualPaymentMode_() || !youpiConfigured_();
   return {
     ok: true,
     fee: entryFee_(),
@@ -3395,7 +3399,7 @@ function openDraftForTeam_(sheet, teamName) {
 }
 
 /**
- * POST ?action=payorder  { teamName, department, members, whatsappConsent }
+ * POST ?action=payorder  { teamName, department, members, rulesAccepted }
  *
  * Nothing is registered here. The team's answers and the fee at this moment
  * are kept in PaymentDrafts, and the page receives a token plus the image URL
@@ -3449,7 +3453,10 @@ function resumeYoupiDraft_(draftSheet, open) {
 }
 
 function publicPaymentOrder_(e) {
-  if (!youpiConfigured_()) {
+  // Manual mode is an explicit organiser decision, so it must close this path
+  // even when the merchant properties exist: the page reports online as off in
+  // that mode, and a direct POST must not open an order the page never offered.
+  if (manualPaymentMode_() || !youpiConfigured_()) {
     return {
       ok: false,
       code: 'PAYMENT_OFFLINE',
@@ -3510,8 +3517,12 @@ function publicPaymentOrder_(e) {
   try {
     var sheet = adminSheet_();
     ensureHeaders_(sheet);
-    if (CONFIG.MAX_TEAMS > 0 && countTeams_(sheet) >= CONFIG.MAX_TEAMS) {
-      return { ok: false, code: 'FULL', error: 'All ' + CONFIG.MAX_TEAMS + ' team slots are taken. Registration is closed.' };
+    // The same cap the cash form uses: the organiser's Settings value, counted
+    // without rejected or placeholder rows. A constant here would refuse an
+    // order the page still offers.
+    var cap = maxTeams_();
+    if (cap > 0 && activeTeamCount_(sheet) >= cap) {
+      return { ok: false, code: 'FULL', error: 'All ' + cap + ' team slots are taken. Registration is closed.' };
     }
     ensureTeamIds_(sheet, true);
     var conflict = registrationConflict_(sheet, team);
@@ -3815,7 +3826,8 @@ function finaliseVerifiedPayment_(draft, evidence) {
     // Money can arrive after the last slot was taken or after a teammate
     // registered the same name: keep the payment, refuse the second entry, and
     // leave a trail an organiser can act on.
-    var full = CONFIG.MAX_TEAMS > 0 && countTeams_(sheet) >= CONFIG.MAX_TEAMS;
+    var capAtPayment = maxTeams_();
+    var full = capAtPayment > 0 && activeTeamCount_(sheet) >= capAtPayment;
     var conflict = registrationConflict_(sheet, { teamName: fresh.teamName, members: members });
     if (full || !conflict.ok) {
       setDraftRow_(draftSheet, fresh.row, {

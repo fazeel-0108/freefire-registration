@@ -125,8 +125,10 @@ async function main() {
   const data = config.body || {};
   if (data.provider === "YOUPI") {
     pass("provider is YOUPI (the consolidated payment code is deployed).");
+  } else if (data.provider === "MANUAL" && data.online === false) {
+    pass("provider is MANUAL with online off — the current default until the YouPI merchant properties exist.");
   } else {
-    warn("provider is " + JSON.stringify(data.provider) + "; expected YOUPI on current code.");
+    warn("provider is " + JSON.stringify(data.provider) + "; expected YOUPI, or MANUAL with online off.");
   }
 
   if (Number(data.fee) > 0) {

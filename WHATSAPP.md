@@ -26,7 +26,7 @@ The Cloud API described below is the optional fully-automated upgrade.
 
 | Moment | What the server does |
 | --- | --- |
-| A team submits the form | Saves the row with `PENDING`, plus the WhatsApp consent answer and its timestamp. Sends nothing (unless you switch on the optional receipt). |
+| A team submits the form | Saves the row with `PENDING` and the accepted rules version. The form has no WhatsApp opt-in, so a new row records `NO` for consent. Sends nothing (unless you switch on the optional receipt). |
 | You approve | Saves the status **first**, then opens WhatsApp with the message pre-filled (`wa.me`, click-to-chat). You press Send. Nothing is sent by the server. |
 | You reject | Saves the status **first**, then opens WhatsApp with the rejection message pre-filled (`wa.me`, click-to-chat) for the first player with a usable number. A team with no usable number is rejected without a message, and the dashboard says so rather than guessing a number. With the Cloud API on, the save also creates one notification row and submits one template message; a notification failure never changes the status. |
 | You waitlist | Saves the status **first**. With the Cloud API on, that also creates one notification row and submits one template message; a notification failure never changes the status. |
@@ -144,10 +144,13 @@ while it is on.
 
 ## 7. Consent, privacy and opt-out
 
-- The registration form has an optional, unchecked-by-default WhatsApp box. The
-  value is stored as `YES`/`NO` with a timestamp in columns **L** and **M**.
-- Only `YES` is ever messaged (`SKIPPED — No WhatsApp consent` otherwise). Older
-  rows have no consent column and read as `NO`.
+- The registration form has **one** checkbox, and it is the mandatory
+  confirmation of player details, the game and conduct rules and the penalty
+  for unauthorised changes. It is not WhatsApp consent and is never read as it,
+  so a new row records `NO` in column **L** with a blank column **M**.
+- Only `YES` is ever messaged (`SKIPPED — No WhatsApp consent` otherwise). A
+  `YES` comes from consent recorded separately for that team (an older row, or
+  a record the organiser holds); blank and new rows read as `NO`.
 - Numbers are normalised to E.164 (`98765 43210` → `919876543210`); anything
   that is not a valid number is skipped, not guessed at.
 - A team is never told another team's number: recipients only ever see their own

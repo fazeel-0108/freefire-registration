@@ -319,32 +319,18 @@
           </div>
         </div>
 
-        <label class="consent">
-          <input id="confirm" type="checkbox">
-          <span>I confirm that the information above is correct and these players are part of my tournament team.</span>
-        </label>
-
-        <!-- Optional, and unchecked by default. Nothing is sent to this number
-             until an organiser changes the team's status, and only if this box
-             was ticked when the team registered. -->
-        <label class="consent consent-optional">
-          <input id="whatsappConsent" type="checkbox">
-          <span>
-            Send me WhatsApp updates about this registration: approval, waiting list,
-            match schedules, room details and tournament announcements.
-            <em>Optional — your entry is submitted either way.</em>
-          </span>
-        </label>
-
-        <!-- Mandatory. Unchecked by default, and checked again on the server:
-             a registration without it is refused, not just held back here. -->
+        <!-- One checkbox, and it is mandatory. It confirms the player details,
+             the game and conduct rules, and the penalty for unauthorised
+             changes. It grants nothing else: it is not WhatsApp consent, and
+             the server refuses a registration without it. -->
         <label class="consent consent-rules">
           <input id="rulesAccepted" type="checkbox">
           <span>
-            I have read and agree to follow the
-            <a href="rules.html" target="_blank" rel="noopener">QQGPT Free Fire Tournament Game Rules and College Event Conduct Rules</a>.
-            I confirm that the registered player details are correct and understand
-            that unapproved player changes and misconduct may result in penalties.
+            I confirm that the registered player details are correct, I have read
+            and agree to follow the
+            <a href="rules.html" target="_blank" rel="noopener">QQSGP Free Fire Tournament Game Rules and College Event Conduct Rules</a>,
+            and I understand that unauthorised player changes and misconduct may
+            result in penalties.
           </span>
         </label>
 

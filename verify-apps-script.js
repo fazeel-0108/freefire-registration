@@ -1324,7 +1324,21 @@ function notifFor(team) {
 }
 
 function registerTeam(name, consent) {
-  return post(Object.assign(validPayload(name), { whatsappConsent: consent === true }));
+  const result = post(validPayload(name));
+  if (consent === true && result.ok === true) {
+    /* The public form has no WhatsApp opt-in anymore, so consent can only be
+       recorded separately (a legacy row, or a record the organiser holds).
+       That is what is written here, so the notification gate still has a YES
+       to work with. */
+    const rows = sheet.getLastRow() - 1;
+    const values = rows > 0 ? sheet.getRange(2, 1, rows, sandbox.HEADERS.length).getValues() : [];
+    const index = values.findIndex((row) => row[1] === name);
+    if (index >= 0) {
+      sheet.grid.cells[index + 1][sandbox.COL.CONSENT - 1] = 'YES';
+      sheet.grid.cells[index + 1][sandbox.COL.CONSENT_AT - 1] = new Date();
+    }
+  }
+  return result;
 }
 
 function recordFor(name) {
@@ -1387,6 +1401,27 @@ const skipped = notifFor('WA No Consent')[0];
 check('a team without consent is logged as SKIPPED',
   skipped && String(skipped[10]) === 'SKIPPED', skipped && String(skipped[10]));
 check('a team without consent never reaches the provider', fetchCalls.length === 0);
+
+/* --- the single confirmation is not WhatsApp consent ------------------ */
+
+const consentForged = post(Object.assign(validPayload('WA Forged Consent'), { whatsappConsent: true }));
+const consentForgedRow = (function () {
+  const rows = sheet.getLastRow() - 1;
+  const values = sheet.getRange(2, 1, rows, sandbox.HEADERS.length).getValues();
+  return values.filter(v => v[1] === 'WA Forged Consent')[0];
+})();
+check('a registration can no longer claim WhatsApp consent',
+  consentForged.ok === true && String(consentForgedRow[11]) === 'NO' && String(consentForgedRow[12] || '') === '',
+  consentForgedRow && JSON.stringify(consentForgedRow.slice(11, 13)));
+check('that registration still records the accepted rules version',
+  String(consentForgedRow[27]) !== '' && Object.prototype.toString.call(consentForgedRow[28]) === '[object Date]',
+  consentForgedRow && JSON.stringify(consentForgedRow.slice(27, 29)));
+resetFetch();
+setStatus('WA Forged Consent', 'APPROVED');
+const forgedNotif = notifFor('WA Forged Consent')[0];
+check('only ticking the confirmation logs the message as SKIPPED',
+  forgedNotif && String(forgedNotif[10]) === 'SKIPPED', forgedNotif && String(forgedNotif[10]));
+check('only ticking the confirmation sends nothing', fetchCalls.length === 0);
 
 /* --- the happy path --------------------------------------------------- */
 
@@ -4461,6 +4496,77 @@ check('the genuine team is counted with its players',
   genuine53.teams === before53.teams + 1 && genuine53.players === before53.players + 4,
   JSON.stringify({ teams: genuine53.teams, players: genuine53.players }));
 
+adminCall({ action: 'settings-set', session: superSession, fee: sandbox.entryFee_(), maxTeams: 60 });
+
+console.log('\n54. the payment path honours manual mode and the organiser cap');
+
+/* With merchant properties present the page offers online payment. A forced
+   manual mode must still close the order path, and the cap the organiser set
+   in Settings must be the one this path uses. */
+scriptProps.set('youpi_base_url', 'http://127.0.0.1:6100');
+scriptProps.set('youpi_merchant_id', '00000000-0000-0000-0000-000000000001');
+scriptProps.set('youpi_merchant_key', 'mk_test_section54');
+scriptProps.delete('payment_mode');
+check('online is offered once a merchant is configured',
+  publicConfig().online === true && publicConfig().provider === 'YOUPI',
+  JSON.stringify(publicConfig()));
+
+scriptProps.set('payment_mode', 'manual');
+check('forced manual mode hides online even with a merchant configured',
+  publicConfig().online === false && publicConfig().manualUpi === true,
+  JSON.stringify(publicConfig()));
+
+scriptProps.delete('youpi_base_url');
+scriptProps.delete('youpi_merchant_id');
+scriptProps.delete('youpi_merchant_key');
+scriptProps.set('payment_mode', 'youpi');
+check('a forced gateway mode with no merchant still leaves a way to pay',
+  publicConfig().online === false && publicConfig().manualUpi === true,
+  JSON.stringify(publicConfig()));
+resetFetch();
+const noMerchant54 = yPost('payorder', validPayload('No Merchant Order'));
+check('a forced gateway mode with no merchant opens no order',
+  noMerchant54.ok === false && noMerchant54.code === 'PAYMENT_OFFLINE', JSON.stringify(noMerchant54));
+scriptProps.delete('payment_mode');
+scriptProps.set('youpi_base_url', 'http://127.0.0.1:6100');
+scriptProps.set('youpi_merchant_id', '00000000-0000-0000-0000-000000000001');
+scriptProps.set('youpi_merchant_key', 'mk_test_section54');
+check('online is offered again once the merchant is back',
+  publicConfig().online === true, JSON.stringify(publicConfig()));
+scriptProps.set('payment_mode', 'manual');
+resetFetch();
+const forcedManual = yPost('payorder', validPayload('Manual Mode Order'));
+check('forced manual mode opens no gateway order',
+  forcedManual.ok === false && forcedManual.code === 'PAYMENT_OFFLINE', JSON.stringify(forcedManual));
+check('forced manual mode calls no gateway', fetchCalls.length === 0);
+scriptProps.delete('payment_mode');
+
+const capNow54 = sandbox.activeTeamCount_(sheet);
+adminCall({ action: 'settings-set', session: superSession, fee: sandbox.entryFee_(), maxTeams: capNow54 });
+resetFetch();
+const capped54 = yPost('payorder', validPayload('Cap Reached Order'));
+check('an order is refused at the organiser\'s cap',
+  capped54.ok === false && capped54.code === 'FULL', JSON.stringify(capped54));
+check('a full event calls no gateway', fetchCalls.length === 0);
+check('a full event writes no registration', countRows('Cap Reached Order') === 0);
+
+adminCall({ action: 'settings-set', session: superSession, fee: sandbox.entryFee_(), maxTeams: 0 });
+resetFetch();
+yQueueEcho({ paymentId: 'pay_s54', checkoutUrl: 'https://checkout.example/pay_s54', amount: '100.00', currency: 'INR' });
+const lifted54 = yPost('payorder', validPayload('Cap Lifted Order'));
+check('the order opens once the cap is lifted',
+  lifted54.ok === true && /^https:\/\/checkout\.example\//.test(lifted54.checkoutUrl || ''),
+  JSON.stringify(lifted54));
+
+resetFetch();
+queueJson({ ok: true });
+const cancel54 = yPost('paycancel', { token: lifted54.token });
+check('backing out cancels the open order', cancel54.ok === true && cancel54.state === 'CANCELLED',
+  JSON.stringify(cancel54));
+
+scriptProps.delete('youpi_base_url');
+scriptProps.delete('youpi_merchant_id');
+scriptProps.delete('youpi_merchant_key');
 adminCall({ action: 'settings-set', session: superSession, fee: sandbox.entryFee_(), maxTeams: 60 });
 
 console.log('\n' + pass + ' passed, ' + fail + ' failed');
